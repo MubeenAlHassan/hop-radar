@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<nmaprun scanner="nmap" args="nmap --traceroute -oX truncated.xml 192.168.1.1 192.168.1.2" start="1798552000" version="7.98" xmloutputversion="1.05">
+  <host starttime="1798552001" endtime="1798552002">
+    <status state="up" reason="echo-reply" reason_ttl="64"/>
+    <address addr="192.168.1.1" addrtype="ipv4"/>
+    <times srtt="1000" rttvar="200" to="100000"/>
+    <distance value="1"/>
+  </host>
+  <host starttime="1798552002">
+    <status state="up" reason="echo-reply" reason_ttl="64"/>
+    <address addr="192.168.1.2" addrtype="ipv4"

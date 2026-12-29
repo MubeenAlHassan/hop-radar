@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun [
+  <!ENTITY xxe SYSTEM "file:///etc/passwd">
+]>
+<nmaprun scanner="nmap" version="7.98" xmloutputversion="1.05">
+  <host><status state="up"/><address addr="192.0.2.1" addrtype="ipv4"/></host>
+</nmaprun>

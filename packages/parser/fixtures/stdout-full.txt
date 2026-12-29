@@ -1,0 +1,59 @@
+Starting Nmap 7.98 ( https://nmap.org ) at 2026-12-29 18:28 +0500
+Initiating Ping Scan at 18:28
+Scanning 3 hosts [4 ports/host]
+Stats: 0:00:01 elapsed; 0 hosts completed (0 up), 3 undergoing Ping Scan
+Completed Ping Scan at 18:28, 1.02s elapsed (3 total hosts)
+Discovered open port 443/tcp on 203.0.113.10
+Warning: OSScan results may be unreliable because we could not find at least 1 open and 1 closed port
+Note: Host seems down. If it is really up, but blocking our ping probes, try -Pn
+Nmap scan report for gw.lab.local (192.168.1.1)
+Host is up (0.00042s latency).
+MAC Address: 02:AA:BB:CC:DD:01 (ExampleNet)
+Not shown: 998 closed tcp ports (reset)
+PORT    STATE SERVICE  REASON         VERSION
+22/tcp  open  ssh      syn-ack ttl 64 OpenSSH 9.6p1
+443/tcp open  ssl/http syn-ack ttl 64 nginx 1.24.0
+Service Info: OS: Linux; CPE: cpe:/o:linux:linux_kernel
+Device type: general purpose|router
+Running: Linux 5.X
+OS CPE: cpe:/o:linux:linux_kernel:5
+OS details: Linux 5.15 - 6.1
+Aggressive OS guesses: Linux 5.15 (96%), OpenWrt 23.05 (91%)
+Uptime guess: 12.5 days (since Wed Dec 17 06:28:19 2026)
+Network Distance: 1 hop
+
+TRACEROUTE (using port 443/tcp)
+HOP RTT     ADDRESS
+1   1.10 ms gw.lab.local (192.168.1.1)
+
+Nmap scan report for edge.example.net (203.0.113.10)
+Host is up, received echo-reply ttl 57 (0.025s latency).
+rDNS record for 203.0.113.10: edge-alt.example.net
+PORT   STATE SERVICE VERSION
+80/tcp open  http?   nginx 1.26
+
+TRACEROUTE (using proto 1/icmp)
+HOP RTT      ADDRESS
+- Hop 1 is the same as for 192.168.1.1
+2   ...
+3   ... 2
+4   14.20 ms 198.51.100.5
+5   --       203.0.113.10
+
+Nmap scan report for silent.example.net (203.0.113.50)
+Host is up.
+MAC Address: 02:AA:BB:CC:DD:99 (Unknown)
+
+TRACEROUTE
+HOP RTT     ADDRESS
+Hops 1-2 are the same as for 192.0.2.99
+3   *
+4   22.50 ms 203.0.113.50
+
+Nmap scan report for down.example.net (192.168.1.99) [host down, received no-response ttl 0]
+
+Nmap scan report for ipv6.example.net (2001:db8::42)
+Host is up (0.015s latency).
+Network Distance: 2 hops
+
+Nmap done: 5 IP addresses (4 hosts up) scanned in 14.25 seconds

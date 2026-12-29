@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<nmaprun scanner="nmap" args="nmap --traceroute -oX anomalies.xml" start="1798551000" version="7.98" xmloutputversion="1.05">
+  <host>
+    <status state="up" reason="echo-reply" reason_ttl="58"/>
+    <address addr="192.0.2.10" addrtype="ipv4"/>
+    <trace proto="tcp" port="80">
+      <hop ttl="1" ipaddr="198.51.100.1" rtt="2.00"/>
+      <hop ttl="2" ipaddr="198.51.100.2" rtt="5.00"/>
+      <hop ttl="3" ipaddr="198.51.100.1" rtt="9.50"/>
+      <hop ttl="4" ipaddr="192.0.2.10" rtt="18.00"/>
+    </trace>
+  </host>
+  <host>
+    <status state="up" reason="echo-reply" reason_ttl="59"/>
+    <address addr="192.0.2.20" addrtype="ipv4"/>
+    <trace proto="tcp" port="80">
+      <hop ttl="1" ipaddr="198.51.100.2" rtt="4.00"/>
+      <hop ttl="2" ipaddr="198.51.100.1" rtt="8.00"/>
+      <hop ttl="2" ipaddr="198.51.100.3" rtt="invalid"/>
+      <hop ttl="3" ipaddr="192.0.2.20" rtt="14.00"/>
+    </trace>
+  </host>
+  <host>
+    <status state="up" reason="echo-reply" reason_ttl="60"/>
+    <address addr="192.0.2.30" addrtype="ipv4"/>
+    <distance value="5"/>
+    <trace proto="icmp">
+      <hop ttl="1" ipaddr="198.51.100.1" rtt="2.50"/>
+      <hop ttl="2" ipaddr="198.51.100.9" rtt="12.00"/>
+    </trace>
+  </host>
+  <host>
+    <status state="weird-state" reason="unknown" reason_ttl="0"/>
+    <address addr="2001:0DB8:0000:0000::0001%eth0" addrtype="ipv6"/>
+    <address addr="192.0.2.40" addrtype="ipv4"/>
+    <hostnames>
+      <hostname name="ptr-only.example.org" type="PTR"/>
+    </hostnames>
+  </host>
+  <runstats>
+    <finished time="1798551010" elapsed="10.00" exit="success"/>
+    <hosts up="4" down="0" total="4"/>
+  </runstats>
+</nmaprun>
