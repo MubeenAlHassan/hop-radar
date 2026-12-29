@@ -489,8 +489,10 @@ export function buildTopology(raw: RawScanData): { scan: Scan; warnings: ParseWa
         }
 
         const newIpsAtTtl: string[] = [];
+        const seenInBucket = new Set<string>();
         for (const hop of bucket) {
-          const isLoop = seenIpsInTrace.has(hop.ip);
+          const isLoop = seenIpsInTrace.has(hop.ip) || seenInBucket.has(hop.ip);
+          seenInBucket.add(hop.ip);
           if (isLoop) {
             hasIntraTraceLoop = true;
             warnings.push({
@@ -507,7 +509,7 @@ export function buildTopology(raw: RawScanData): { scan: Scan; warnings: ParseWa
           if (hop.ip === target.canonicalIp) {
             targetSeenInOwnTrace = true;
             stats.ownTraceTtls.add(ttl);
-            if (stats.finalHopMs === null && hop.rttMs !== null) {
+            if (hop.rttMs !== null) {
               stats.finalHopMs = hop.rttMs;
             }
             // Also preserve hostname if target didn't have it

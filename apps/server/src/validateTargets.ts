@@ -264,6 +264,13 @@ export function validateTargets(
       message: 'ipv6 cannot be enabled when IPv4 targets are specified.',
     };
   }
+  if (hasIpv6 && ipv6Option === false) {
+    return {
+      ok: false,
+      code: 'MIXED_ADDRESS_FAMILY',
+      message: 'ipv6 cannot be disabled when IPv6 targets are specified.',
+    };
+  }
 
   const family: AddressFamily = hasIpv6 ? 'ipv6' : hasIpv4 ? 'ipv4' : ipv6Option ? 'ipv6' : 'ipv4';
 

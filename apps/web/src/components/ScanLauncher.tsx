@@ -517,36 +517,48 @@ export function ScanLauncher({
               </select>
             </div>
 
-            {/* Privilege guidance & copyable offline command when rawPrivileged === false */}
-            {capabilities && !capabilities.rawPrivileged && (
-              <div className="space-y-2 rounded-lg border border-amber-500/35 bg-amber-950/30 p-3 text-[11px] text-amber-100">
-                <div className="font-semibold text-amber-200">
-                  Raw sockets (CAP_NET_RAW) not enabled
+            {/* Privilege guidance (when unprivileged) & copyable offline command */}
+            <div
+              className={`space-y-2 rounded-lg border p-3 text-[11px] ${
+                capabilities && !capabilities.rawPrivileged
+                  ? 'border-amber-500/35 bg-amber-950/30 text-amber-100'
+                  : 'border-[#253357] bg-[#0b1020]/60 text-slate-300'
+              }`}
+            >
+              {capabilities && !capabilities.rawPrivileged ? (
+                <>
+                  <div className="font-semibold text-amber-200">
+                    Raw sockets (CAP_NET_RAW) not enabled
+                  </div>
+                  <p className="text-amber-100/80">
+                    HopRadar never runs <code className="mono">sudo</code> automatically or silently
+                    downgrades <code className="mono">--traceroute</code>. To enable live raw-socket
+                    scans, run the backend via <code className="mono">systemd</code> with{' '}
+                    <code className="mono rounded bg-black/30 px-1">
+                      AmbientCapabilities=CAP_NET_RAW
+                    </code>{' '}
+                    (preferred over world-executable <code className="mono">setcap</code>), or run
+                    the offline command below and upload <code className="mono">scan.xml</code>:
+                  </p>
+                </>
+              ) : (
+                <div className="font-medium text-slate-300">
+                  Offline sample command (generate XML to upload anytime)
                 </div>
-                <p className="text-amber-100/80">
-                  HopRadar never runs <code className="mono">sudo</code> automatically or silently
-                  downgrades <code className="mono">--traceroute</code>. To enable live raw-socket
-                  scans, run the backend via <code className="mono">systemd</code> with{' '}
-                  <code className="mono rounded bg-black/30 px-1">
-                    AmbientCapabilities=CAP_NET_RAW
-                  </code>{' '}
-                  (preferred over world-executable <code className="mono">setcap</code>), or run the
-                  offline command below and upload <code className="mono">scan.xml</code>:
-                </p>
-                <div className="flex items-center gap-2 rounded bg-[#0b1020] p-2">
-                  <code className="mono flex-1 overflow-x-auto whitespace-nowrap text-[10px] text-sky-200">
-                    {offlineCmd}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={handleCopyCmd}
-                    className="shrink-0 rounded border border-[#2d3e69] bg-[#18223d] px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-[#223054]"
-                  >
-                    {copiedCmd ? 'Copied' : 'Copy'}
-                  </button>
-                </div>
+              )}
+              <div className="flex items-center gap-2 rounded bg-[#0b1020] p-2">
+                <code className="mono flex-1 overflow-x-auto whitespace-nowrap text-[10px] text-sky-200">
+                  {offlineCmd}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyCmd}
+                  className="shrink-0 rounded border border-[#2d3e69] bg-[#18223d] px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-[#223054]"
+                >
+                  {copiedCmd ? 'Copied' : 'Copy'}
+                </button>
               </div>
-            )}
+            </div>
 
             <div className="flex items-center justify-between pt-1">
               <span className="text-[11px] text-slate-500">

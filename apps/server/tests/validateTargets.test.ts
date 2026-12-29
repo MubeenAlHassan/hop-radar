@@ -35,12 +35,17 @@ describe('validateTargets', () => {
     });
   });
 
-  it('auto-forces ipv6 family when IPv6 literal/CIDR is present and honors ipv6 for hostnames', () => {
-    expect(validateTargets(['::1'], false)).toEqual({
+  it('auto-forces ipv6 family when ipv6 is omitted, rejects explicit ipv6:false with IPv6 target, and honors ipv6 for hostnames', () => {
+    expect(validateTargets(['::1'])).toEqual({
       ok: true,
       targets: ['::1'],
       family: 'ipv6',
       expandedCount: 1,
+    });
+
+    expect(validateTargets(['::1'], false)).toMatchObject({
+      ok: false,
+      code: 'MIXED_ADDRESS_FAMILY',
     });
 
     expect(validateTargets(['example.com'], true)).toEqual({

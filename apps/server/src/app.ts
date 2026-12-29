@@ -379,7 +379,9 @@ export function createServerApp(deps: AppDeps = {}): ServerAppHandle {
 
   app.get('/api/scans/:scanId/events', (c) => {
     const scanId = c.req.param('scanId');
-    const lastEventId = parseLastEventId(c.req.header('last-event-id'));
+    const lastEventId = parseLastEventId(
+      c.req.header('last-event-id') ?? c.req.query('lastEventId'),
+    );
 
     // Check existence before opening SSE stream so unknown IDs return 404 JSON.
     const current = scanManager.getCurrent();

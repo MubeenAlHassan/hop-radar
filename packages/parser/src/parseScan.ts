@@ -48,6 +48,19 @@ export function parseScan(input: string, options?: ParseScanOptions): ParseScanR
   const format = options?.format ?? 'auto';
   const maxInputBytes = options?.maxInputBytes ?? DEFAULT_MAX_INPUT_BYTES;
 
+  // Enforce maxInputBytes against raw input (before CRLF->LF normalization)
+  const rawBytes = utf8ByteLength(input);
+  if (rawBytes > maxInputBytes) {
+    return {
+      ok: false,
+      error: {
+        code: 'INPUT_TOO_LARGE',
+        message: `Scan input (${rawBytes} bytes) exceeds maxInputBytes (${maxInputBytes}).`,
+      },
+      warnings: [],
+    };
+  }
+
   // Strip leading UTF-8 BOM and normalize line endings
   const withoutBom = input.startsWith('\uFEFF') ? input.slice(1) : input;
   const normalized = withoutBom.replace(/\r\n?/g, '\n');
@@ -56,18 +69,6 @@ export function parseScan(input: string, options?: ParseScanOptions): ParseScanR
     return {
       ok: false,
       error: { code: 'EMPTY_INPUT', message: 'Scan input is empty.' },
-      warnings: [],
-    };
-  }
-
-  const bytes = utf8ByteLength(normalized);
-  if (bytes > maxInputBytes) {
-    return {
-      ok: false,
-      error: {
-        code: 'INPUT_TOO_LARGE',
-        message: `Scan input (${bytes} bytes) exceeds maxInputBytes (${maxInputBytes}).`,
-      },
       warnings: [],
     };
   }

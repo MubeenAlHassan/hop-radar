@@ -160,7 +160,10 @@ export async function fetchCapabilities(refresh = false): Promise<ApiResult<Capa
             : typeof obj.reason === 'string'
               ? obj.reason
               : null,
-        checkedAt: typeof obj.checkedAt === 'string' ? obj.checkedAt : undefined,
+        checkedAt:
+          typeof obj.checkedAt === 'number' || typeof obj.checkedAt === 'string'
+            ? String(obj.checkedAt)
+            : undefined,
         profiles: Array.isArray(obj.profiles) ? (obj.profiles as CapabilitiesResponse['profiles']) : undefined,
       },
     };
@@ -247,7 +250,7 @@ function normalizeLiveScanInfo(obj: Record<string, unknown>): LiveScanInfo {
     hasXml:
       typeof obj.hasXml === 'boolean'
         ? obj.hasXml
-        : status === 'completed' || status === 'cancelled' || status === 'failed',
+        : status === 'completed',
   };
 }
 
@@ -361,7 +364,14 @@ export interface ScanEventHandlers {
     elapsedSec: number | null;
     eventId?: string;
   }) => void;
-  onComplete?: (data: { scanId: string; status: LiveScanStatus; error?: string | null; eventId?: string }) => void;
+  onComplete?: (data: {
+    scanId: string;
+    status: LiveScanStatus;
+    error?: string | null;
+    hasResult?: boolean;
+    hasXml?: boolean;
+    eventId?: string;
+  }) => void;
   onError?: (err: Event) => void;
 }
 
@@ -400,6 +410,8 @@ export function subscribeScanEvents(
         scanId,
         status,
         error: errMsg,
+        hasResult: typeof parsed.hasResult === 'boolean' ? parsed.hasResult : undefined,
+        hasXml: typeof parsed.hasXml === 'boolean' ? parsed.hasXml : undefined,
         eventId: ev.lastEventId || undefined,
       });
       es.close();

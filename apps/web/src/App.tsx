@@ -143,8 +143,8 @@ export function App() {
                   status: ev.status,
                   error: ev.error ?? prev.error,
                   progress: ev.status === 'completed' ? 100 : prev.progress,
-                  hasResult: ev.status === 'completed',
-                  hasXml: ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'failed',
+                  hasResult: ev.hasResult ?? ev.status === 'completed',
+                  hasXml: ev.hasXml ?? ev.status === 'completed',
                 }
               : prev,
           );
@@ -188,10 +188,15 @@ export function App() {
     setCancellingLive(true);
     const res = await cancelLiveScan(liveScan.id);
     setCancellingLive(false);
-    if (res.ok) {
+    if (res.ok && res.data.status !== 'cancelling' && res.data.status !== 'running') {
       unsubscribeSseRef.current?.();
       unsubscribeSseRef.current = null;
-      setLiveScan((prev) => (prev ? { ...prev, status: 'cancelled' } : prev));
+      const cur = await fetchCurrentScan();
+      if (cur.ok && cur.data) {
+        setLiveScan(cur.data);
+      } else {
+        setLiveScan((prev) => (prev ? { ...prev, status: 'cancelled' } : prev));
+      }
     }
   }, [liveScan]);
 

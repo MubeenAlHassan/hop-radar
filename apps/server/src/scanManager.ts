@@ -42,6 +42,8 @@ export interface CurrentScanSnapshot {
   finishedAt: number | null;
   summary: ScanSummary | null;
   warningCount: number;
+  hasResult: boolean;
+  hasXml: boolean;
   error: ScanErrorSummary | null;
 }
 
@@ -335,6 +337,7 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
   }
 
   function getSnapshot(scan: ManagedScan): CurrentScanSnapshot {
+    const done = isTerminal(scan.status);
     return {
       scanId: scan.scanId,
       status: scan.status,
@@ -344,6 +347,8 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
       finishedAt: scan.finishedAt,
       summary: scan.parsedScan?.metadata.summary ?? null,
       warningCount: scan.warnings.length,
+      hasResult: done && scan.parsedScan !== null,
+      hasXml: done && scan.rawXml !== null && scan.rawXml.length > 0,
       error: scan.error ? { ...scan.error } : null,
     };
   }
@@ -498,6 +503,8 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
             summary: scan.parsedScan?.metadata.summary ?? null,
             complete: false,
             warningCount: scan.warnings.length,
+            hasResult: scan.parsedScan !== null,
+            hasXml: scan.rawXml !== null && scan.rawXml.length > 0,
             error: scan.error,
           },
           true,
@@ -524,6 +531,8 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
             summary: scan.parsedScan?.metadata.summary ?? null,
             complete: false,
             warningCount: scan.warnings.length,
+            hasResult: scan.parsedScan !== null,
+            hasXml: scan.rawXml !== null && scan.rawXml.length > 0,
           },
           true,
         );
@@ -533,9 +542,13 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
       if (exitCode !== 0) {
         scan.rawXml = rawXml.length > 0 ? rawXml : null;
         const sanitized = sanitizeMessage(stderrText);
+        const isPrivilegeDenial =
+          /requires root|has to be run as root|operation not permitted|permission denied|raw socket/i.test(
+            stderrText,
+          );
         scan.status = 'failed';
         scan.error = {
-          code: 'NMAP_FAILED',
+          code: isPrivilegeDenial ? 'PRIVILEGE_REQUIRED' : 'NMAP_FAILED',
           message: sanitized
             ? `Nmap exited with code ${exitCode ?? 'unknown'}: ${sanitized}`
             : `Nmap exited with code ${exitCode ?? 'unknown'}.`,
@@ -549,6 +562,8 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
             summary: null,
             complete: false,
             warningCount: 0,
+            hasResult: false,
+            hasXml: scan.rawXml !== null && scan.rawXml.length > 0,
             error: scan.error,
           },
           true,
@@ -575,6 +590,8 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
             summary: null,
             complete: false,
             warningCount: scan.warnings.length,
+            hasResult: false,
+            hasXml: scan.rawXml.length > 0,
             error: scan.error,
           },
           true,
@@ -593,6 +610,8 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
           summary: parsed.scan.metadata.summary,
           complete: parsed.scan.metadata.complete,
           warningCount: scan.warnings.length,
+          hasResult: true,
+          hasXml: true,
         },
         true,
       );

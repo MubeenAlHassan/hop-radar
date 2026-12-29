@@ -3,7 +3,6 @@ import type { HopCountSource, RttSource, TopologyNode } from '@hop-radar/parser'
 export function formatRtt(rttMs: number | null | undefined): string {
   if (rttMs === null || rttMs === undefined || !Number.isFinite(rttMs)) return '—';
   if (rttMs < 1) return `${rttMs.toFixed(2)} ms`;
-  if (rttMs < 10) return `${rttMs.toFixed(1)} ms`;
   if (rttMs < 100) return `${rttMs.toFixed(1)} ms`;
   return `${Math.round(rttMs)} ms`;
 }
@@ -15,7 +14,7 @@ export function formatHopSource(source: HopCountSource): string {
     case 'localhost':
       return 'Localhost';
     case 'traceroute':
-      return 'Traceroute TTL';
+      return 'Traceroute hop';
     case 'distance':
       return 'Nmap distance';
     case 'mac':
