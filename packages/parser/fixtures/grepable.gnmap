@@ -1,0 +1,4 @@
+# Nmap 7.98 scan initiated Tue Dec 29 18:28:19 2026 as: nmap -oG scan.gnmap 192.168.1.0/24
+Host: 192.168.1.1 (gw.lab.local)	Status: Up
+Host: 192.168.1.1 (gw.lab.local)	Ports: 22/open/tcp//ssh///, 443/open/tcp//https///
+# Nmap done at Tue Dec 29 18:28:25 2026 -- 256 IP addresses (1 host up) scanned in 6.00 seconds
