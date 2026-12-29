@@ -1,13 +1,13 @@
 import type { Scan } from '@hop-radar/parser';
 
 export type ProfileId =
-  | 'discovery-trace'
-  | 'standard-trace'
-  | 'os-service-trace'
+  | 'ping-trace'
+  | 'service-trace'
+  | 'os-trace'
   | 'unpriv-discovery'
   | 'unpriv-service';
 
-export type ScanTiming = 'T2' | 'T3' | 'T4';
+export type ScanTiming = 'T3' | 'T4';
 
 export interface ScanProfileMeta {
   id: ProfileId;
@@ -20,7 +20,7 @@ export interface ScanProfileMeta {
 
 export const CURATED_PROFILES: ScanProfileMeta[] = [
   {
-    id: 'discovery-trace',
+    id: 'ping-trace',
     label: 'Discovery + Traceroute',
     description: 'Host discovery with hop-by-hop traceroute (-sn --traceroute)',
     requiresRaw: true,
@@ -28,28 +28,28 @@ export const CURATED_PROFILES: ScanProfileMeta[] = [
     flags: ['-sn', '--traceroute'],
   },
   {
-    id: 'standard-trace',
-    label: 'Standard + Traceroute',
-    description: 'SYN top-ports scan with traceroute (-sS --top-ports 100 --traceroute)',
+    id: 'service-trace',
+    label: 'Service & Version + Traceroute',
+    description: 'SYN top-ports scan with version detection and traceroute (-sS -sV --top-ports 100 --traceroute)',
     requiresRaw: true,
     isPingOnly: false,
-    flags: ['-sS', '--top-ports', '100', '--traceroute'],
+    flags: ['-sS', '-sV', '--top-ports', '100', '--traceroute'],
   },
   {
-    id: 'os-service-trace',
+    id: 'os-trace',
     label: 'OS & Service + Traceroute',
-    description: 'SYN scan with version, OS detection, and traceroute (-sS -sV -O --traceroute)',
+    description: 'SYN scan with version, OS detection, and traceroute (-sS -sV -O --top-ports 100 --traceroute)',
     requiresRaw: true,
     isPingOnly: false,
-    flags: ['-sS', '-sV', '-O', '--traceroute'],
+    flags: ['-sS', '-sV', '-O', '--top-ports', '100', '--traceroute'],
   },
   {
     id: 'unpriv-discovery',
     label: 'Unprivileged Discovery',
-    description: 'TCP ping discovery without raw sockets (-sn -PS80,443)',
+    description: 'TCP ping discovery without raw sockets (-sn)',
     requiresRaw: false,
     isPingOnly: true,
-    flags: ['-sn', '-PS80,443'],
+    flags: ['-sn'],
   },
   {
     id: 'unpriv-service',
@@ -98,12 +98,10 @@ export interface LiveScanInfo {
 export interface StartScanRequest {
   profileId: ProfileId;
   targets: string[];
-  options: {
-    noDns: boolean;
-    skipDiscovery: boolean;
-    timing: ScanTiming;
-    ipv6: boolean;
-  };
+  noDns?: boolean;
+  skipDiscovery?: boolean;
+  timing?: ScanTiming;
+  ipv6?: boolean;
 }
 
 export interface ApiError {
@@ -190,8 +188,10 @@ export async function fetchCurrentScan(): Promise<ApiResult<LiveScanInfo | null>
     }
     if (!body || typeof body !== 'object') return { ok: true, data: null };
     const obj = body as Record<string, unknown>;
-    const scanObj = obj.scan && typeof obj.scan === 'object' ? (obj.scan as Record<string, unknown>) : obj;
-    if (typeof scanObj.id !== 'string' || !scanObj.id) return { ok: true, data: null };
+    const current = obj.current;
+    if (!current || typeof current !== 'object') return { ok: true, data: null };
+    const scanObj = current as Record<string, unknown>;
+    if (typeof scanObj.scanId !== 'string' || !scanObj.scanId) return { ok: true, data: null };
     return { ok: true, data: normalizeLiveScanInfo(scanObj) };
   } catch (err) {
     return {
@@ -208,16 +208,23 @@ export async function fetchCurrentScan(): Promise<ApiResult<LiveScanInfo | null>
 function normalizeLiveScanInfo(obj: Record<string, unknown>): LiveScanInfo {
   const rawStatus = typeof obj.status === 'string' ? obj.status : 'running';
   const status: LiveScanStatus =
-    rawStatus === 'running' ||
-    rawStatus === 'completed' ||
-    rawStatus === 'failed' ||
-    rawStatus === 'cancelled' ||
-    rawStatus === 'idle'
-      ? rawStatus
-      : 'running';
+    rawStatus === 'running' || rawStatus === 'cancelling'
+      ? 'running'
+      : rawStatus === 'completed' || rawStatus === 'failed' || rawStatus === 'cancelled' || rawStatus === 'idle'
+        ? rawStatus
+        : 'running';
+
+  const id = typeof obj.scanId === 'string' ? obj.scanId : String(obj.id ?? '');
+  const summary = obj.summary && typeof obj.summary === 'object' ? obj.summary : null;
+  const errField =
+    typeof obj.error === 'string'
+      ? obj.error
+      : obj.error && typeof obj.error === 'object' && typeof (obj.error as Record<string, unknown>).message === 'string'
+        ? String((obj.error as Record<string, unknown>).message)
+        : null;
 
   return {
-    id: String(obj.id),
+    id,
     status,
     profileId: typeof obj.profileId === 'string' ? obj.profileId : undefined,
     targets: Array.isArray(obj.targets) ? obj.targets.map(String) : undefined,
@@ -226,10 +233,21 @@ function normalizeLiveScanInfo(obj: Record<string, unknown>): LiveScanInfo {
     message: typeof obj.message === 'string' ? obj.message : null,
     startedAt: typeof obj.startedAt === 'number' ? obj.startedAt : null,
     finishedAt: typeof obj.finishedAt === 'number' ? obj.finishedAt : null,
-    elapsedSec: typeof obj.elapsedSec === 'number' ? obj.elapsedSec : null,
-    error: typeof obj.error === 'string' ? obj.error : null,
-    hasResult: typeof obj.hasResult === 'boolean' ? obj.hasResult : status === 'completed',
-    hasXml: typeof obj.hasXml === 'boolean' ? obj.hasXml : status === 'completed',
+    elapsedSec:
+      typeof obj.elapsedSec === 'number'
+        ? obj.elapsedSec
+        : typeof obj.startedAt === 'number' && typeof obj.finishedAt === 'number'
+          ? Math.max(0, (obj.finishedAt - obj.startedAt) / 1000)
+          : null,
+    error: errField,
+    hasResult:
+      typeof obj.hasResult === 'boolean'
+        ? obj.hasResult
+        : status === 'completed' || (status === 'cancelled' && summary !== null),
+    hasXml:
+      typeof obj.hasXml === 'boolean'
+        ? obj.hasXml
+        : status === 'completed' || status === 'cancelled' || status === 'failed',
   };
 }
 
@@ -248,8 +266,15 @@ export async function startLiveScan(req: StartScanRequest): Promise<ApiResult<Li
       return { ok: false, error: toApiError(res.status, body, 'Failed to start live scan.') };
     }
     const obj = (body ?? {}) as Record<string, unknown>;
-    const scanObj = obj.scan && typeof obj.scan === 'object' ? (obj.scan as Record<string, unknown>) : obj;
-    return { ok: true, data: normalizeLiveScanInfo(scanObj) };
+    return {
+      ok: true,
+      data: normalizeLiveScanInfo({
+        ...obj,
+        profileId: req.profileId,
+        targets: req.targets,
+        status: typeof obj.status === 'string' ? obj.status : 'running',
+      }),
+    };
   } catch (err) {
     return {
       ok: false,
@@ -365,20 +390,38 @@ export function subscribeScanEvents(
           : parsed.status === 'cancelled' || type === 'cancelled'
             ? 'cancelled'
             : 'completed';
+      const errMsg =
+        typeof parsed.error === 'string'
+          ? parsed.error
+          : parsed.error && typeof parsed.error === 'object' && typeof (parsed.error as Record<string, unknown>).message === 'string'
+            ? String((parsed.error as Record<string, unknown>).message)
+            : null;
       handlers.onComplete?.({
         scanId,
         status,
-        error: typeof parsed.error === 'string' ? parsed.error : null,
+        error: errMsg,
         eventId: ev.lastEventId || undefined,
       });
       es.close();
       return;
     }
 
+    const percent =
+      typeof parsed.percent === 'number' && Number.isFinite(parsed.percent)
+        ? parsed.percent
+        : typeof parsed.progress === 'number' && Number.isFinite(parsed.progress)
+          ? parsed.progress
+          : null;
+    const task =
+      typeof parsed.task === 'string'
+        ? parsed.task
+        : typeof parsed.phase === 'string'
+          ? parsed.phase
+          : null;
+
     handlers.onProgress?.({
-      progress:
-        typeof parsed.progress === 'number' && Number.isFinite(parsed.progress) ? parsed.progress : null,
-      phase: typeof parsed.phase === 'string' ? parsed.phase : null,
+      progress: percent,
+      phase: task,
       message: typeof parsed.message === 'string' ? parsed.message : null,
       elapsedSec:
         typeof parsed.elapsedSec === 'number' && Number.isFinite(parsed.elapsedSec) ? parsed.elapsedSec : null,
@@ -386,6 +429,7 @@ export function subscribeScanEvents(
     });
   };
 
+  es.addEventListener('started', (e) => handlePayload(e as MessageEvent, 'started'));
   es.addEventListener('progress', (e) => handlePayload(e as MessageEvent, 'progress'));
   es.addEventListener('status', (e) => handlePayload(e as MessageEvent, 'progress'));
   es.addEventListener('log', (e) => handlePayload(e as MessageEvent, 'progress'));
@@ -444,7 +488,10 @@ export function validateLiveTargets(raw: string, ipv6: boolean): { ok: true; tar
     if (t.startsWith('-')) {
       return { ok: false, error: `Target "${t}" cannot start with "-".` };
     }
-    if (!/^[a-zA-Z0-9.:/%\-_]+$/.test(t)) {
+    if (t.includes('%')) {
+      return { ok: false, error: `IPv6 zone IDs (e.g. "%eth0") in "${t}" are not allowed for live scans.` };
+    }
+    if (!/^[a-zA-Z0-9.:/\-]+$/.test(t)) {
       return { ok: false, error: `Target "${t}" contains invalid characters.` };
     }
     const looksV6 = t.includes(':');

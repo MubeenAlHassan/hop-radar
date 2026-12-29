@@ -90,17 +90,17 @@ export function LiveScanBanner({
             {cancelling ? 'Cancelling…' : 'Cancel'}
           </button>
         )}
-        {isCompleted && liveScan.hasResult !== false && (
+        {(isCompleted || liveScan.status === 'cancelled') && liveScan.hasResult && (
           <button
             type="button"
             disabled={loadingResult}
             onClick={onLoadResult}
             className="rounded border border-teal-400/50 bg-teal-500/20 px-2.5 py-0.5 text-[11px] font-medium text-teal-100 hover:bg-teal-500/35 disabled:opacity-50"
           >
-            {loadingResult ? 'Loading…' : 'Load Result'}
+            {loadingResult ? 'Loading…' : liveScan.status === 'cancelled' ? 'Load Partial' : 'Load Result'}
           </button>
         )}
-        {isCompleted && liveScan.hasXml !== false && (
+        {(isCompleted || liveScan.status === 'cancelled' || isFailed) && liveScan.hasXml && (
           <a
             href={getScanXmlUrl(liveScan.id)}
             download={`hopradar-${liveScan.id}.xml`}

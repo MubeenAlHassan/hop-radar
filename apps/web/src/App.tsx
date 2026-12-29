@@ -144,7 +144,7 @@ export function App() {
                   error: ev.error ?? prev.error,
                   progress: ev.status === 'completed' ? 100 : prev.progress,
                   hasResult: ev.status === 'completed',
-                  hasXml: ev.status === 'completed',
+                  hasXml: ev.status === 'completed' || ev.status === 'cancelled' || ev.status === 'failed',
                 }
               : prev,
           );

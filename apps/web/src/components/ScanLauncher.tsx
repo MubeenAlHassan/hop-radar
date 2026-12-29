@@ -53,7 +53,7 @@ export function ScanLauncher({
   const [capabilities, setCapabilities] = useState<CapabilitiesResponse | null>(null);
   const [capError, setCapError] = useState<string | null>(null);
   const [checkingCaps, setCheckingCaps] = useState(false);
-  const [profileId, setProfileId] = useState<ProfileId>('discovery-trace');
+  const [profileId, setProfileId] = useState<ProfileId>('ping-trace');
   const [targetsRaw, setTargetsRaw] = useState('192.168.1.0/24');
   const [noDns, setNoDns] = useState(false);
   const [skipDiscovery, setSkipDiscovery] = useState(false);
@@ -178,12 +178,10 @@ export function ScanLauncher({
     const res = await startLiveScan({
       profileId,
       targets: targetCheck.targets,
-      options: {
-        noDns,
-        skipDiscovery: selectedProfile.isPingOnly ? false : skipDiscovery,
-        timing,
-        ipv6,
-      },
+      noDns,
+      skipDiscovery: selectedProfile.isPingOnly ? false : skipDiscovery,
+      timing,
+      ipv6,
     });
     setStartingLive(false);
     if (!res.ok) {
@@ -514,7 +512,6 @@ export function ScanLauncher({
                 className="mono rounded border border-[#253357] bg-[#0b1020] px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
                 aria-label="Scan timing template"
               >
-                <option value="T2">-T2 (Polite)</option>
                 <option value="T3">-T3 (Normal)</option>
                 <option value="T4">-T4 (Aggressive)</option>
               </select>
