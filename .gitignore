@@ -1,0 +1,15 @@
+# Local planning & throwaway scratch files
+.scratch/
+
+# Dependencies & build outputs
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# OS / editor noise
+.DS_Store

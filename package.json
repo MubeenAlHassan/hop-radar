@@ -1,0 +1,21 @@
+{
+  "name": "hop-radar",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "pnpm --filter @hop-radar/parser build && pnpm --filter @hop-radar/server build && pnpm --filter @hop-radar/web build",
+    "typecheck": "pnpm --filter @hop-radar/parser build && pnpm -r typecheck",
+    "test": "pnpm --filter @hop-radar/parser build && vitest run",
+    "start": "node apps/server/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.9.0",
+    "vitest": "^3.2.0"
+  }
+}

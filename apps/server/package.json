@@ -1,0 +1,20 @@
+{
+  "name": "@hop-radar/server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev:build": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@hono/node-server": "^1.19.0",
+    "@hop-radar/parser": "workspace:*",
+    "hono": "^4.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0"
+  }
+}
