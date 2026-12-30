@@ -390,14 +390,14 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
     return (
       <div
         ref={containerRef}
-        className="relative h-full w-full overflow-hidden select-none"
+        className="bg-radar-grid relative h-full w-full overflow-hidden select-none"
         style={{ backgroundColor: palette.background }}
       >
-        {/* Linear inner-band clustering banner (Fix #6) */}
+        {/* Linear inner-band clustering banner */}
         {layout.mode === 'latency' &&
           layout.latencyScale === 'linear' &&
           layout.linearClusterCount >= 3 && (
-            <div className="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-500/40 bg-[#18223d]/95 px-4 py-1.5 text-xs text-amber-200 shadow-lg backdrop-blur">
+            <div className="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-amber-500/35 bg-card/95 px-4 py-1.5 text-xs text-amber-200 shadow-lg backdrop-blur-md">
               <span>
                 <strong>{layout.linearClusterCount}</strong> hosts clustered &lt; 5 ms — switch to
                 Log for separation
@@ -406,7 +406,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                 <button
                   type="button"
                   onClick={onSwitchToLogScale}
-                  className="rounded-full bg-amber-500/20 px-2.5 py-0.5 font-medium text-amber-100 hover:bg-amber-500/35"
+                  className="rounded-full bg-amber-500/20 px-2.5 py-0.5 font-medium text-amber-100 hover:bg-amber-500/35 cursor-pointer"
                 >
                   Switch to Log
                 </button>
@@ -587,11 +587,23 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                 return (
                   <g
                     key={id}
-                    className="cursor-pointer"
+                    className="hr-node cursor-pointer"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${node.displayLabel || node.ip || id}, ${getRoleLabel(node)}${node.hopCount !== null ? `, hop ${node.hopCount}` : ''}${node.rttMs !== null ? `, RTT ${formatRtt(node.rttMs)}` : ''}`}
                     opacity={isDimmed ? 0.2 : 1}
                     onMouseEnter={(e) => handleNodeEnter(node, e)}
                     onMouseMove={(e) => handleMouseMove(node, e)}
                     onMouseLeave={handleNodeLeave}
+                    onFocus={() => setHoveredId(id)}
+                    onBlur={() => setHoveredId((prev) => (prev === id ? null : prev))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onSelectNode(id);
+                      }
+                    }}
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectNode(id);
@@ -599,6 +611,18 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                   >
                     {/* Invisible hit area for easier clicking */}
                     <circle cx={pos.x} cy={pos.y} r={Math.max(pos.outerR + 4, 11)} fill="transparent" />
+
+                    {/* Accessible keyboard focus ring */}
+                    <circle
+                      className="hr-node-focus-ring pointer-events-none opacity-0 transition-opacity"
+                      cx={pos.x}
+                      cy={pos.y}
+                      r={pos.outerR + 7}
+                      fill="none"
+                      stroke="#fafafa"
+                      strokeWidth={1.75}
+                      strokeDasharray="2 2"
+                    />
 
                     {/* Selection / Search ring */}
                     {isSelected && (
@@ -786,7 +810,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
         </svg>
 
         {/* Compact Legend overlay */}
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#253357]/80 bg-[#11182c]/85 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
+        <div className="pointer-events-none absolute bottom-3 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-border bg-card/90 px-3 py-1.5 text-[11px] text-muted-foreground shadow-lg backdrop-blur-md">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: palette.tiers.fast }} />
             &lt;5 ms
@@ -803,19 +827,19 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
             <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: palette.tiers.none }} />
             No RTT
           </span>
-          <span className="mx-0.5 text-slate-600">|</span>
+          <span className="mx-0.5 text-border">|</span>
           <span className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rotate-45 bg-slate-400" />
+            <span className="inline-block h-2.5 w-2.5 rotate-45 bg-zinc-400" />
             Router
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="inline-flex h-3 w-3 items-center justify-center rounded-full border border-slate-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-slate-300" />
+            <span className="inline-flex h-3 w-3 items-center justify-center rounded-full border border-zinc-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-zinc-300" />
             </span>
             Merged
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full border border-dashed border-slate-400" />
+            <span className="inline-block h-2.5 w-2.5 rounded-full border border-dashed border-zinc-400" />
             Silent
           </span>
           <span className="flex items-center gap-1.5">
@@ -827,7 +851,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
         {/* Hover Tooltip */}
         {tooltip && (
           <div
-            className="pointer-events-none absolute z-30 w-56 rounded-lg border border-[#2f406b] bg-[#11182c]/95 px-3 py-2 text-xs text-slate-200 shadow-xl backdrop-blur"
+            className="pointer-events-none absolute z-30 w-56 rounded-lg border border-border bg-popover/95 px-3 py-2.5 text-xs text-popover-foreground shadow-2xl backdrop-blur-md"
             style={{
               left: Math.min(
                 tooltip.x + 14,
@@ -836,31 +860,31 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
               top: Math.max(10, tooltip.y - 12),
             }}
           >
-            <div className="truncate font-semibold text-slate-100">
+            <div className="truncate font-semibold text-foreground">
               {tooltip.node.displayLabel || tooltip.node.ip || tooltip.node.id}
             </div>
             {tooltip.node.ip && (
-              <div className="mono text-[11px] text-slate-400">{tooltip.node.ip}</div>
+              <div className="mono text-[11px] text-muted-foreground">{tooltip.node.ip}</div>
             )}
-            <div className="mt-1.5 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[11px]">
-              <span className="text-slate-400">Role</span>
-              <span className="truncate text-right text-slate-200">
+            <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 border-t border-border pt-2 text-[11px]">
+              <span className="text-muted-foreground">Role</span>
+              <span className="truncate text-right text-foreground">
                 {getRoleLabel(tooltip.node)}
               </span>
               {tooltip.node.roles.targetHost && tooltip.node.status && (
                 <>
-                  <span className="text-slate-400">Status</span>
-                  <span className="text-right capitalize text-slate-200">
+                  <span className="text-muted-foreground">Status</span>
+                  <span className="text-right capitalize text-foreground">
                     {tooltip.node.status}
                   </span>
                 </>
               )}
-              <span className="text-slate-400">Hop</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Hop</span>
+              <span className="mono text-right text-foreground">
                 {tooltip.node.hopCount !== null ? tooltip.node.hopCount : 'Unplaced'}
               </span>
-              <span className="text-slate-400">RTT</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">RTT</span>
+              <span className="mono text-right text-foreground">
                 {formatRtt(tooltip.node.rttMs)}
               </span>
             </div>

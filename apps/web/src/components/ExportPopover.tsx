@@ -1,5 +1,9 @@
 import { useState } from 'react';
+import { Download, Image as ImageIcon, Moon, Sun, X } from 'lucide-react';
 import type { ThemeMode } from '../lib/tokens.ts';
+import { cn } from '../lib/utils.ts';
+import { Button } from './ui/button.tsx';
+import { Switch } from './ui/switch.tsx';
 
 export interface ExportPopoverProps {
   onClose: () => void;
@@ -26,84 +30,93 @@ export function ExportPopover({ onClose, onExport }: ExportPopoverProps) {
   };
 
   return (
-    <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-[#2d3e69] bg-[#11182c] p-3 text-xs text-slate-200 shadow-2xl">
-      <div className="mb-2.5 flex items-center justify-between">
-        <span className="font-semibold text-slate-100">Export Topology</span>
-        <button
-          type="button"
-          onClick={onClose}
-          className="text-slate-400 hover:text-slate-100"
-          aria-label="Close export popover"
-        >
-          ✕
-        </button>
+    <div
+      className="animate-hr-popover absolute right-0 z-40 mt-2 w-72 rounded-lg border border-border bg-popover p-4 text-xs text-popover-foreground shadow-2xl"
+      role="dialog"
+      aria-label="Export topology"
+    >
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <h3 className="text-sm font-semibold leading-none">Export</h3>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Save the current topology map
+          </p>
+        </div>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close export popover">
+          <X className="h-3.5 w-3.5" />
+        </Button>
       </div>
 
-      {/* Theme toggle */}
-      <div className="mb-3">
-        <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-400">
+      {/* Palette toggle */}
+      <div className="mb-3.5">
+        <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">
           Palette
         </div>
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-[#0b1020] p-0.5">
+        <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted p-0.5">
           <button
             type="button"
             onClick={() => setTheme('dark')}
-            className={`rounded-md py-1 font-medium ${
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer',
               theme === 'dark'
-                ? 'bg-[#1f2d52] text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
           >
+            <Moon className="h-3 w-3" />
             Dark
           </button>
           <button
             type="button"
             onClick={() => setTheme('light')}
-            className={`rounded-md py-1 font-medium ${
+            className={cn(
+              'inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer',
               theme === 'light'
-                ? 'bg-slate-100 text-slate-900'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
+                ? 'bg-zinc-100 text-zinc-950 shadow-xs'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
           >
-            Light (Print)
+            <Sun className="h-3 w-3" />
+            Light
           </button>
         </div>
       </div>
 
-      {/* Current viewport only */}
-      <label className="mb-3 flex cursor-pointer items-center gap-2 text-slate-300">
-        <input
-          type="checkbox"
+      {/* Viewport switch */}
+      <div className="mb-4 flex items-center justify-between rounded-lg border border-border bg-muted/40 px-3 py-2">
+        <label htmlFor="hr-export-viewport" className="cursor-pointer text-xs text-foreground">
+          Current viewport only
+        </label>
+        <Switch
+          id="hr-export-viewport"
           checked={viewportOnly}
-          onChange={(e) => setViewportOnly(e.target.checked)}
-          className="rounded border-[#3b4d78] bg-[#0b1020] text-sky-500 focus:ring-sky-500"
+          onCheckedChange={setViewportOnly}
         />
-        <span>Current viewport only</span>
-      </label>
+      </div>
 
       {error && (
-        <div className="mb-2 rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[11px] text-rose-300">
+        <div className="mb-3 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
           {error}
         </div>
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <button
-          type="button"
+        <Button
+          variant="default"
           disabled={busy !== null}
           onClick={() => void runExport('svg')}
-          className="rounded-lg border border-sky-500/50 bg-sky-500/15 py-1.5 font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50"
         >
+          <Download className="h-3.5 w-3.5" />
           {busy === 'svg' ? 'Saving…' : 'SVG'}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="secondary"
           disabled={busy !== null}
           onClick={() => void runExport('png')}
-          className="rounded-lg border border-[#344878] bg-[#18223d] py-1.5 font-medium text-slate-100 hover:bg-[#233258] disabled:opacity-50"
         >
+          <ImageIcon className="h-3.5 w-3.5" />
           {busy === 'png' ? 'Rendering…' : 'PNG 2×'}
-        </button>
+        </Button>
       </div>
     </div>
   );

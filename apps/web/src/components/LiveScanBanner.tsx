@@ -1,5 +1,8 @@
+import { CheckCircle2, Download, Loader2, X, XCircle } from 'lucide-react';
 import { getScanXmlUrl, type LiveScanInfo } from '../lib/api.ts';
 import { formatElapsed } from '../lib/format.ts';
+import { cn } from '../lib/utils.ts';
+import { Button, buttonVariants } from './ui/button.tsx';
 
 export interface LiveScanBannerProps {
   liveScan: LiveScanInfo;
@@ -22,13 +25,13 @@ export function LiveScanBanner({
   const isCompleted = liveScan.status === 'completed';
   const isFailed = liveScan.status === 'failed';
 
-  const borderClass = isRunning
-    ? 'border-sky-500/40 bg-sky-950/70 text-sky-100'
+  const toneClass = isRunning
+    ? 'border-sky-500/30 bg-sky-950/50 text-sky-100'
     : isCompleted
-      ? 'border-teal-500/40 bg-teal-950/70 text-teal-100'
+      ? 'border-emerald-500/30 bg-emerald-950/50 text-emerald-100'
       : isFailed
-        ? 'border-rose-500/40 bg-rose-950/70 text-rose-100'
-        : 'border-slate-500/40 bg-slate-900/80 text-slate-200';
+        ? 'border-rose-500/30 bg-rose-950/50 text-rose-100'
+        : 'border-border bg-card text-foreground';
 
   const pct =
     liveScan.progress !== null && liveScan.progress !== undefined
@@ -37,13 +40,21 @@ export function LiveScanBanner({
 
   return (
     <div
-      className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs ${borderClass}`}
+      className={cn(
+        'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs',
+        toneClass,
+      )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        {isRunning && (
-          <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-400" />
-        )}
-        <span className="font-semibold">
+        {isRunning ? (
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+        ) : isCompleted ? (
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+        ) : isFailed ? (
+          <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+        ) : null}
+
+        <span className="font-medium">
           {isRunning
             ? 'Live scan running'
             : isCompleted
@@ -52,6 +63,7 @@ export function LiveScanBanner({
                 ? 'Live scan failed'
                 : 'Live scan cancelled'}
         </span>
+
         {liveScan.phase && (
           <span className="truncate text-[11px] opacity-80">{liveScan.phase}</span>
         )}
@@ -61,9 +73,10 @@ export function LiveScanBanner({
         {liveScan.error && (
           <span className="truncate text-[11px] text-rose-200">{liveScan.error}</span>
         )}
+
         {pct !== null && (
-          <div className="hidden items-center gap-1.5 sm:flex">
-            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-black/30">
+          <div className="hidden items-center gap-2 sm:flex">
+            <div className="h-1.5 w-28 overflow-hidden rounded-full bg-black/40">
               <div
                 className="h-full rounded-full bg-sky-400 transition-all"
                 style={{ width: `${pct}%` }}
@@ -73,51 +86,55 @@ export function LiveScanBanner({
           </div>
         )}
         {liveScan.elapsedSec !== null && liveScan.elapsedSec !== undefined && (
-          <span className="mono text-[10px] opacity-75">
+          <span className="mono text-[10px] opacity-70">
             {formatElapsed(liveScan.elapsedSec)}
           </span>
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1.5">
         {isRunning && (
-          <button
-            type="button"
+          <Button
+            variant="destructive"
+            size="sm"
             disabled={cancelling}
             onClick={onCancel}
-            className="rounded border border-rose-400/50 bg-rose-500/20 px-2.5 py-0.5 text-[11px] font-medium text-rose-100 hover:bg-rose-500/35 disabled:opacity-50"
+            className="h-6 px-2.5 text-[11px]"
           >
             {cancelling ? 'Cancelling…' : 'Cancel'}
-          </button>
+          </Button>
         )}
         {(isCompleted || liveScan.status === 'cancelled') && liveScan.hasResult && (
-          <button
-            type="button"
+          <Button
+            variant="default"
+            size="sm"
             disabled={loadingResult}
             onClick={onLoadResult}
-            className="rounded border border-teal-400/50 bg-teal-500/20 px-2.5 py-0.5 text-[11px] font-medium text-teal-100 hover:bg-teal-500/35 disabled:opacity-50"
+            className="h-6 px-2.5 text-[11px]"
           >
             {loadingResult ? 'Loading…' : liveScan.status === 'cancelled' ? 'Load Partial' : 'Load Result'}
-          </button>
+          </Button>
         )}
         {(isCompleted || liveScan.status === 'cancelled' || isFailed) && liveScan.hasXml && (
           <a
             href={getScanXmlUrl(liveScan.id)}
             download={`hopradar-${liveScan.id}.xml`}
-            className="rounded border border-white/20 bg-white/10 px-2.5 py-0.5 text-[11px] font-medium hover:bg-white/20"
+            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-6 px-2.5 text-[11px]')}
           >
-            Download XML
+            <Download className="h-3 w-3" />
+            XML
           </a>
         )}
         {!isRunning && (
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="icon-sm"
             onClick={onDismiss}
-            className="rounded px-1.5 py-0.5 text-xs opacity-75 hover:opacity-100"
+            className="h-6 w-6"
             aria-label="Dismiss scan banner"
           >
-            ✕
-          </button>
+            <X className="h-3.5 w-3.5" />
+          </Button>
         )}
       </div>
     </div>

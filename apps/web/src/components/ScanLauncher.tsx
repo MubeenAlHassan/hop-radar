@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
+  Check,
+  ClipboardPaste,
+  Copy,
+  FileCode2,
+  Play,
+  Radar,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Terminal,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import {
   DEFAULT_MAX_INPUT_BYTES,
   parseScan,
   type InputFormat,
@@ -19,6 +34,13 @@ import {
   type ScanTiming,
 } from '../lib/api.ts';
 import { copyToClipboard } from '../lib/format.ts';
+import { cn } from '../lib/utils.ts';
+import { Badge } from './ui/badge.tsx';
+import { Button } from './ui/button.tsx';
+import { Checkbox } from './ui/checkbox.tsx';
+import { Input } from './ui/input.tsx';
+import { Textarea } from './ui/textarea.tsx';
+import { useToast } from './ui/toast.tsx';
 
 export type LauncherTab = 'sample' | 'upload' | 'paste' | 'live';
 
@@ -33,6 +55,13 @@ export interface ScanLauncherProps {
 
 const MAX_MB = Math.round(DEFAULT_MAX_INPUT_BYTES / (1024 * 1024));
 
+const TABS: Array<{ id: LauncherTab; label: string; icon: typeof Sparkles }> = [
+  { id: 'sample', label: 'Sample', icon: Sparkles },
+  { id: 'upload', label: 'Upload XML', icon: UploadCloud },
+  { id: 'paste', label: 'Paste Output', icon: ClipboardPaste },
+  { id: 'live', label: 'Live Scan', icon: Activity },
+];
+
 export function ScanLauncher({
   mode,
   hasActiveScan,
@@ -45,7 +74,7 @@ export function ScanLauncher({
   const [error, setError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
-  // Paste state (kept intact on parse error!)
+  // Paste state
   const [pasteText, setPasteText] = useState('');
   const [pasteFormat, setPasteFormat] = useState<InputFormat>('auto');
 
@@ -63,6 +92,7 @@ export function ScanLauncher({
   const [copiedCmd, setCopiedCmd] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { toast } = useToast();
 
   const selectedProfile = useMemo(
     () => CURATED_PROFILES.find((p) => p.id === profileId) ?? CURATED_PROFILES[0],
@@ -81,7 +111,6 @@ export function ScanLauncher({
     setCheckingCaps(false);
     if (res.ok) {
       setCapabilities(res.data);
-      // Auto-select unprivileged profile if raw sockets unavailable
       if (res.data.nmapAvailable && !res.data.rawPrivileged) {
         setProfileId((cur) => {
           const meta = CURATED_PROFILES.find((p) => p.id === cur);
@@ -120,7 +149,6 @@ export function ScanLauncher({
 
   const handleFile = async (file: File) => {
     setError(null);
-    // Guard file.size > 25 MB BEFORE calling file.text()!
     if (file.size > DEFAULT_MAX_INPUT_BYTES) {
       setError(
         `File "${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)} MB, which exceeds the ${MAX_MB} MB limit.`,
@@ -150,7 +178,6 @@ export function ScanLauncher({
     if (!confirmReplaceIfLive()) return;
     const result = parseScan(pasteText, { format: pasteFormat });
     if (!result.ok) {
-      // Intentionally keep pasteText intact so user can edit or switch format!
       setError(`${result.error.code}: ${result.error.message}`);
       return;
     }
@@ -165,7 +192,7 @@ export function ScanLauncher({
     }
     if (selectedProfile.requiresRaw && !capabilities.rawPrivileged) {
       setError(
-        'Selected profile requires raw socket privileges (CAP_NET_RAW). Use an unprivileged profile or run the offline sudo command below.',
+        'Selected profile requires raw socket privileges (CAP_NET_RAW). Use an unprivileged profile or run the offline command below.',
       );
       return;
     }
@@ -196,7 +223,10 @@ export function ScanLauncher({
     const ok = await copyToClipboard(offlineCmd);
     if (ok) {
       setCopiedCmd(true);
+      toast({ title: 'Command copied', description: 'Run it in your terminal to generate scan.xml.', variant: 'success', durationMs: 2200 });
       setTimeout(() => setCopiedCmd(false), 1500);
+    } else {
+      toast({ title: 'Copy failed', description: 'Clipboard permission denied.', variant: 'error' });
     }
   };
 
@@ -204,148 +234,173 @@ export function ScanLauncher({
   const profileBlocked = selectedProfile.requiresRaw && !capabilities?.rawPrivileged;
 
   const card = (
-    <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#2a3a63] bg-[#11182c] text-slate-200 shadow-2xl">
+    <div
+      className={cn(
+        'w-full max-w-xl overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl',
+        mode === 'modal' && 'animate-hr-modal',
+      )}
+      role="dialog"
+      aria-modal={mode === 'modal' ? true : undefined}
+      aria-label={mode === 'empty' ? 'HopRadar welcome' : 'Load scan'}
+    >
       {/* Header */}
-      <div className="flex items-center justify-between border-b border-[#253357] px-5 py-4">
-        <div>
-          <h1 className="text-base font-semibold tracking-tight text-slate-100">
-            {mode === 'empty' ? 'HopRadar' : 'Load Scan'}
-          </h1>
-          <p className="text-xs text-slate-400">
-            {mode === 'empty'
-              ? 'Load an Nmap scan or run a curated live discovery to map hop & latency topology.'
-              : 'Loading a new scan replaces the active topology immediately.'}
-          </p>
+      <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
+            <Radar className="h-4.5 w-4.5 text-sky-400" />
+          </div>
+          <div>
+            <h1 className="text-base font-semibold tracking-tight text-foreground">
+              {mode === 'empty' ? 'HopRadar' : 'Load a scan'}
+            </h1>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {mode === 'empty'
+                ? 'Visualize Nmap network topology by hop count and round-trip latency.'
+                : 'Replacing the active scan resets filters and selection.'}
+            </p>
+          </div>
         </div>
         {mode === 'modal' && onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-[#1e2a4a] hover:text-slate-100"
-            aria-label="Close launcher"
-          >
-            ✕
-          </button>
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close launcher">
+            <X className="h-4 w-4" />
+          </Button>
         )}
       </div>
 
-      {/* Tabs */}
-      <div className="grid grid-cols-4 border-b border-[#253357] bg-[#0e1528] text-xs font-medium">
-        {(
-          [
-            ['sample', 'Sample Scan'],
-            ['upload', 'Upload XML'],
-            ['paste', 'Paste Output'],
-            ['live', 'Live Scan'],
-          ] as Array<[LauncherTab, string]>
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => {
-              setTab(id);
-              setError(null);
-            }}
-            className={`border-b-2 py-2.5 transition-colors ${
-              tab === id
-                ? 'border-sky-400 bg-[#11182c] text-sky-200'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+      {/* Segmented Tabs */}
+      <div className="px-6">
+        <div
+          className="grid grid-cols-4 gap-1 rounded-lg border border-border bg-muted p-1"
+          role="tablist"
+        >
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => {
+                setTab(id);
+                setError(null);
+              }}
+              className={cn(
+                'inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer',
+                tab === id
+                  ? 'bg-background text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              <span className="truncate">{label}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Body */}
-      <div className="p-5 text-xs">
+      <div className="p-6 text-xs">
         {error && (
-          <div className="mb-4 rounded-lg border border-rose-500/45 bg-rose-500/10 px-3 py-2 text-rose-200">
-            {error}
-            {hasActiveScan && (
-              <span className="ml-1 text-rose-300/80">(Active scan kept intact.)</span>
-            )}
+          <div className="mb-4 flex items-start gap-2 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 py-2.5 text-rose-200">
+            <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+            <div className="leading-relaxed">
+              {error}
+              {hasActiveScan && (
+                <span className="ml-1 text-rose-300/75">(Active scan kept intact.)</span>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Tab 1: Load Sample Scan */}
+        {/* Tab 1: Sample */}
         {tab === 'sample' && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-[#253357] bg-[#18223d]/55 p-4">
-              <div className="font-semibold text-slate-100">Built-in Sample Scan</div>
-              <p className="mt-1 leading-relaxed text-slate-400">
-                Parses the bundled anonymized Nmap 7.98 XML sample through{' '}
-                <code className="mono rounded bg-[#0b1020] px-1 py-0.5 text-sky-300">
-                  parseScan()
+            <div className="rounded-lg border border-border bg-muted/40 p-4">
+              <div className="flex items-center gap-2 font-medium text-foreground">
+                <FileCode2 className="h-4 w-4 text-sky-400" />
+                Built-in Sample Topology
+              </div>
+              <p className="mt-1.5 leading-relaxed text-muted-foreground">
+                Explore an anonymized LAN + WAN Nmap scan immediately — no{' '}
+                <code className="mono rounded bg-background px-1 py-0.5 text-[11px] text-foreground">
+                  nmap
                 </code>{' '}
-                to explore Hop-Count rings, Latency Radar, filters, inspection, and SVG/PNG export
-                without needing network access or elevated privileges.
+                installation or root privileges required.
               </p>
-              <button
-                type="button"
-                onClick={handleLoadSample}
-                className="mt-4 rounded-lg bg-sky-500 px-4 py-2 font-semibold text-slate-950 hover:bg-sky-400"
-              >
-                Load Sample Scan
-              </button>
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <Button variant="default" size="lg" onClick={handleLoadSample}>
+                  <Play className="h-3.5 w-3.5" />
+                  Load Sample Scan
+                </Button>
+                <Button variant="outline" size="lg" onClick={() => setTab('upload')}>
+                  Upload your own XML
+                </Button>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 px-1 text-[11px] text-muted-foreground">
+              <span>• Hop Count &amp; Latency modes</span>
+              <span>• Click any node to inspect</span>
+              <span>• SVG &amp; PNG export</span>
             </div>
           </div>
         )}
 
-        {/* Tab 2: Upload XML */}
+        {/* Tab 2: Upload */}
         {tab === 'upload' && (
-          <div>
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragging(true);
-              }}
-              onDragLeave={() => setIsDragging(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragging(false);
-                const file = e.dataTransfer.files?.[0];
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setIsDragging(true);
+            }}
+            onDragLeave={() => setIsDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setIsDragging(false);
+              const file = e.dataTransfer.files?.[0];
+              if (file) void handleFile(file);
+            }}
+            onClick={() => fileInputRef.current?.click()}
+            className={cn(
+              'flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition-colors',
+              isDragging
+                ? 'border-sky-400 bg-sky-500/10'
+                : 'border-border bg-muted/30 hover:border-zinc-500 hover:bg-muted/50',
+            )}
+          >
+            <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-full border border-border bg-background text-muted-foreground">
+              <UploadCloud className="h-5 w-5" />
+            </div>
+            <div className="text-sm font-medium text-foreground">
+              Drop your Nmap XML or text file here
+            </div>
+            <div className="mt-1 text-xs text-muted-foreground">
+              or click to browse · supports <code className="mono">.xml</code>,{' '}
+              <code className="mono">.nmap</code>, <code className="mono">.txt</code> up to {MAX_MB} MB
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xml,.nmap,.txt,text/xml,application/xml,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
                 if (file) void handleFile(file);
               }}
-              onClick={() => fileInputRef.current?.click()}
-              className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors ${
-                isDragging
-                  ? 'border-sky-400 bg-sky-500/10'
-                  : 'border-[#334674] bg-[#0b1020]/60 hover:border-sky-500/60'
-              }`}
-            >
-              <div className="text-sm font-semibold text-slate-100">
-                Drop an Nmap XML or text output file here
-              </div>
-              <div className="mt-1 text-slate-400">
-                or click to browse · max {MAX_MB} MB (checked before reading)
-              </div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".xml,.nmap,.txt,text/xml,application/xml,text/plain"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = '';
-                  if (file) void handleFile(file);
-                }}
-              />
-            </div>
+            />
           </div>
         )}
 
-        {/* Tab 3: Paste Output */}
+        {/* Tab 3: Paste */}
         {tab === 'paste' && (
           <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label htmlFor="hr-paste-input" className="font-medium text-slate-300">
-                Paste Nmap XML (<code className="mono">-oX</code>) or normal text output
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="hr-paste-input" className="font-medium text-foreground">
+                Paste Nmap output
               </label>
               <select
                 value={pasteFormat}
                 onChange={(e) => setPasteFormat(e.target.value as InputFormat)}
-                className="rounded border border-[#2d3e69] bg-[#0b1020] px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                 aria-label="Input format"
               >
                 <option value="auto">Auto-detect</option>
@@ -353,78 +408,73 @@ export function ScanLauncher({
                 <option value="text">Normal text</option>
               </select>
             </div>
-            <textarea
+            <Textarea
               id="hr-paste-input"
               rows={8}
               value={pasteText}
               onChange={(e) => setPasteText(e.target.value)}
               placeholder={'<?xml version="1.0"?>\n<nmaprun ...>'}
-              className="mono w-full resize-y rounded-lg border border-[#253357] bg-[#0b1020] p-3 text-[11px] text-slate-100 placeholder-slate-600 focus:border-sky-500 focus:outline-none"
+              className="mono resize-y text-[11px]"
             />
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] text-slate-500">
-                Input stays intact if parsing fails so you can edit or change format.
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] text-muted-foreground">
+                Your text stays intact if parsing fails.
               </span>
-              <button
-                type="button"
-                onClick={handleParsePaste}
-                className="rounded-lg bg-sky-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-sky-400"
-              >
+              <Button variant="default" onClick={handleParsePaste}>
                 Parse &amp; Load
-              </button>
+              </Button>
             </div>
           </div>
         )}
 
         {/* Tab 4: Live Scan */}
         {tab === 'live' && (
-          <div className="space-y-3.5">
-            {/* Capability status bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#253357] bg-[#0b1020] px-3 py-2">
+          <div className="space-y-4">
+            {/* Capabilities status */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2">
               <div className="flex flex-wrap items-center gap-2 text-[11px]">
                 {checkingCaps ? (
-                  <span className="text-slate-400">Checking backend capabilities…</span>
+                  <span className="text-muted-foreground">Checking backend capabilities…</span>
                 ) : capError ? (
                   <span className="text-amber-300">
-                    Backend unreachable — offline Sample/Upload/Paste remain available.
+                    Backend unreachable — offline tabs remain available.
                   </span>
                 ) : capabilities && !capabilities.nmapAvailable ? (
                   <span className="text-rose-300">
-                    nmap not available on backend. Live scanning is disabled.
+                    nmap not detected on backend.
                   </span>
                 ) : capabilities ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 text-teal-300">
-                      <span className="h-2 w-2 rounded-full bg-teal-400" />
+                    <Badge variant="success" className="px-2 py-0.5 text-[10px]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                       nmap {capabilities.nmapVersion ?? 'ready'}
-                    </span>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] ${
-                        capabilities.rawPrivileged
-                          ? 'bg-emerald-500/15 text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-300'
-                      }`}
+                    </Badge>
+                    <Badge
+                      variant={capabilities.rawPrivileged ? 'success' : 'warning'}
+                      className="px-2 py-0.5 text-[10px]"
                     >
                       {capabilities.rawPrivileged ? 'CAP_NET_RAW ready' : 'Unprivileged only'}
-                    </span>
+                    </Badge>
                   </>
                 ) : (
-                  <span className="text-slate-400">Capabilities not checked yet</span>
+                  <span className="text-muted-foreground">Capabilities not checked</span>
                 )}
               </div>
-              <button
-                type="button"
+              <Button
+                variant="ghost"
+                size="sm"
                 disabled={checkingCaps}
                 onClick={() => void loadCapabilities(true)}
-                className="rounded border border-[#2d3e69] bg-[#18223d] px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-[#223054] disabled:opacity-50"
+                className="h-6 px-2 text-[11px]"
               >
-                {checkingCaps ? 'Checking…' : 'Re-check'}
-              </button>
+                <RefreshCw className={cn('h-3 w-3', checkingCaps && 'animate-spin')} />
+                Re-check
+              </Button>
             </div>
 
-            {/* Profile selection */}
-            <div>
-              <label htmlFor="hr-profile" className="mb-1 block text-[10px] uppercase tracking-wider text-slate-400">
+            {/* Profile */}
+            <div className="space-y-1.5">
+              <label htmlFor="hr-profile" className="text-[11px] font-medium text-muted-foreground">
                 Scan Profile
               </label>
               <select
@@ -436,7 +486,7 @@ export function ScanLauncher({
                   const meta = CURATED_PROFILES.find((p) => p.id === next);
                   if (meta?.isPingOnly) setSkipDiscovery(false);
                 }}
-                className="w-full rounded-lg border border-[#253357] bg-[#0b1020] px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className="h-8 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
               >
                 {CURATED_PROFILES.map((p) => {
                   const unavail = p.requiresRaw && capabilities !== null && !capabilities.rawPrivileged;
@@ -449,131 +499,108 @@ export function ScanLauncher({
                   );
                 })}
               </select>
-              <div className="mt-1 text-[11px] text-slate-400">{selectedProfile.description}</div>
+              <p className="text-[11px] text-muted-foreground">{selectedProfile.description}</p>
             </div>
 
-            {/* Targets input */}
-            <div>
-              <label htmlFor="hr-targets" className="mb-1 block text-[10px] uppercase tracking-wider text-slate-400">
-                Targets (1–16, same family, /24 IPv4 or /120 IPv6 floor)
+            {/* Targets */}
+            <div className="space-y-1.5">
+              <label htmlFor="hr-targets" className="text-[11px] font-medium text-muted-foreground">
+                Targets (1–16, /24 IPv4 or /120 IPv6 floor)
               </label>
-              <input
+              <Input
                 id="hr-targets"
-                type="text"
                 value={targetsRaw}
                 onChange={(e) => setTargetsRaw(e.target.value)}
                 placeholder="192.168.1.0/24 or 192.168.1.1 192.168.1.10"
-                className="mono w-full rounded-lg border border-[#253357] bg-[#0b1020] px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                className="mono"
               />
             </div>
 
-            {/* Safe toggles */}
+            {/* Toggles */}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              <label className="flex cursor-pointer items-center gap-1.5 rounded border border-[#253357] bg-[#0b1020]/60 px-2 py-1.5 text-[11px]">
-                <input
-                  type="checkbox"
-                  checked={noDns}
-                  onChange={(e) => setNoDns(e.target.checked)}
-                  className="rounded border-[#3b4d78] bg-[#0b1020] text-sky-500"
-                />
-                <span>No DNS (-n)</span>
+              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-[11px]">
+                <Checkbox checked={noDns} onCheckedChange={setNoDns} />
+                <span>No DNS</span>
               </label>
               <label
-                className={`flex items-center gap-1.5 rounded border border-[#253357] bg-[#0b1020]/60 px-2 py-1.5 text-[11px] ${
-                  selectedProfile.isPingOnly ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'
-                }`}
+                className={cn(
+                  'flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-[11px]',
+                  selectedProfile.isPingOnly ? 'cursor-not-allowed opacity-45' : 'cursor-pointer',
+                )}
                 title={
                   selectedProfile.isPingOnly
                     ? 'Disabled on -sn discovery-only profiles'
                     : 'Treat all hosts as online (-Pn)'
                 }
               >
-                <input
-                  type="checkbox"
+                <Checkbox
                   disabled={selectedProfile.isPingOnly}
                   checked={selectedProfile.isPingOnly ? false : skipDiscovery}
-                  onChange={(e) => setSkipDiscovery(e.target.checked)}
-                  className="rounded border-[#3b4d78] bg-[#0b1020] text-sky-500"
+                  onCheckedChange={setSkipDiscovery}
                 />
-                <span>Skip disc (-Pn)</span>
+                <span>Skip -Pn</span>
               </label>
-              <label className="flex cursor-pointer items-center gap-1.5 rounded border border-[#253357] bg-[#0b1020]/60 px-2 py-1.5 text-[11px]">
-                <input
-                  type="checkbox"
-                  checked={ipv6}
-                  onChange={(e) => setIpv6(e.target.checked)}
-                  className="rounded border-[#3b4d78] bg-[#0b1020] text-sky-500"
-                />
+              <label className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-[11px]">
+                <Checkbox checked={ipv6} onCheckedChange={setIpv6} />
                 <span>IPv6 (-6)</span>
               </label>
               <select
                 value={timing}
                 onChange={(e) => setTiming(e.target.value as ScanTiming)}
-                className="mono rounded border border-[#253357] bg-[#0b1020] px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
+                className="mono h-8 rounded-md border border-input bg-background px-2 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                 aria-label="Scan timing template"
               >
-                <option value="T3">-T3 (Normal)</option>
-                <option value="T4">-T4 (Aggressive)</option>
+                <option value="T3">-T3 Normal</option>
+                <option value="T4">-T4 Fast</option>
               </select>
             </div>
 
-            {/* Privilege guidance (when unprivileged) & copyable offline command */}
+            {/* Offline command */}
             <div
-              className={`space-y-2 rounded-lg border p-3 text-[11px] ${
+              className={cn(
+                'space-y-2 rounded-lg border p-3 text-[11px]',
                 capabilities && !capabilities.rawPrivileged
-                  ? 'border-amber-500/35 bg-amber-950/30 text-amber-100'
-                  : 'border-[#253357] bg-[#0b1020]/60 text-slate-300'
-              }`}
-            >
-              {capabilities && !capabilities.rawPrivileged ? (
-                <>
-                  <div className="font-semibold text-amber-200">
-                    Raw sockets (CAP_NET_RAW) not enabled
-                  </div>
-                  <p className="text-amber-100/80">
-                    HopRadar never runs <code className="mono">sudo</code> automatically or silently
-                    downgrades <code className="mono">--traceroute</code>. To enable live raw-socket
-                    scans, run the backend via <code className="mono">systemd</code> with{' '}
-                    <code className="mono rounded bg-black/30 px-1">
-                      AmbientCapabilities=CAP_NET_RAW
-                    </code>{' '}
-                    (preferred over world-executable <code className="mono">setcap</code>), or run
-                    the offline command below and upload <code className="mono">scan.xml</code>:
-                  </p>
-                </>
-              ) : (
-                <div className="font-medium text-slate-300">
-                  Offline sample command (generate XML to upload anytime)
-                </div>
+                  ? 'border-amber-500/30 bg-amber-950/25 text-amber-100'
+                  : 'border-border bg-muted/30 text-muted-foreground',
               )}
-              <div className="flex items-center gap-2 rounded bg-[#0b1020] p-2">
-                <code className="mono flex-1 overflow-x-auto whitespace-nowrap text-[10px] text-sky-200">
+            >
+              <div className="flex items-center gap-1.5 font-medium text-foreground">
+                <Terminal className="h-3.5 w-3.5" />
+                {capabilities && !capabilities.rawPrivileged
+                  ? 'Raw sockets (CAP_NET_RAW) not enabled'
+                  : 'Run offline and upload XML'}
+              </div>
+              {capabilities && !capabilities.rawPrivileged && (
+                <p className="text-[11px] leading-relaxed text-amber-100/80">
+                  HopRadar never runs <code className="mono">sudo</code> automatically. Run the
+                  command below in your terminal and upload <code className="mono">scan.xml</code>.
+                </p>
+              )}
+              <div className="flex items-center gap-2 rounded-md border border-border bg-background p-2">
+                <code className="mono flex-1 overflow-x-auto whitespace-nowrap text-[10px] text-sky-300">
                   {offlineCmd}
                 </code>
-                <button
-                  type="button"
-                  onClick={handleCopyCmd}
-                  className="shrink-0 rounded border border-[#2d3e69] bg-[#18223d] px-2 py-0.5 text-[10px] font-medium text-slate-200 hover:bg-[#223054]"
-                >
+                <Button variant="secondary" size="sm" onClick={() => void handleCopyCmd()} className="h-6 px-2 text-[10px]">
+                  {copiedCmd ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
                   {copiedCmd ? 'Copied' : 'Copy'}
-                </button>
+                </Button>
               </div>
             </div>
 
             <div className="flex items-center justify-between pt-1">
-              <span className="text-[11px] text-slate-500">
+              <span className="text-[11px] text-muted-foreground">
                 {isLiveScanRunning
-                  ? 'Another live scan is already running.'
-                  : 'Loopback-only backend · zero disk persistence'}
+                  ? 'A live scan is already running.'
+                  : 'Loopback-only · zero disk persistence'}
               </span>
-              <button
-                type="button"
+              <Button
+                variant="default"
                 disabled={liveDisabled || profileBlocked || startingLive}
                 onClick={() => void handleStartLive()}
-                className="rounded-lg bg-sky-500 px-4 py-1.5 font-semibold text-slate-950 hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-45"
               >
+                <Play className="h-3.5 w-3.5" />
                 {startingLive ? 'Starting…' : 'Start Live Scan'}
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -583,7 +610,7 @@ export function ScanLauncher({
 
   if (mode === 'empty') {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-[#0b1020] p-6">
+      <div className="bg-radar-grid flex h-full w-full items-center justify-center bg-background p-6">
         {card}
       </div>
     );
@@ -591,7 +618,7 @@ export function ScanLauncher({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}

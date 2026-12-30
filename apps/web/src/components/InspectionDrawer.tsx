@@ -1,4 +1,13 @@
 import { useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  X,
+} from 'lucide-react';
 import type { Scan } from '@hop-radar/parser';
 import { getTraversingTargetIds } from '../lib/filters.ts';
 import {
@@ -9,7 +18,11 @@ import {
   formatRttSource,
   formatTimestamp,
 } from '../lib/format.ts';
-import { DARK_PALETTE, getTierColor, getTierLabel, getRttTier } from '../lib/tokens.ts';
+import { DARK_PALETTE, getRttTier, getTierColor, getTierLabel } from '../lib/tokens.ts';
+import { Badge } from './ui/badge.tsx';
+import { Button } from './ui/button.tsx';
+import { Separator } from './ui/separator.tsx';
+import { useToast } from './ui/toast.tsx';
 
 export interface InspectionDrawerProps {
   scan: Scan;
@@ -26,6 +39,7 @@ export function InspectionDrawer({
 }: InspectionDrawerProps) {
   const [rttExpanded, setRttExpanded] = useState(false);
   const [copiedIp, setCopiedIp] = useState(false);
+  const { toast } = useToast();
 
   const node = scan.nodes[nodeId];
   const ownTrace = useMemo(
@@ -44,7 +58,10 @@ export function InspectionDrawer({
     const ok = await copyToClipboard(node.ip);
     if (ok) {
       setCopiedIp(true);
+      toast({ title: 'IP address copied', description: node.ip, variant: 'success', durationMs: 2000 });
       setTimeout(() => setCopiedIp(false), 1500);
+    } else {
+      toast({ title: 'Copy failed', description: 'Clipboard permission denied.', variant: 'error' });
     }
   };
 
@@ -52,275 +69,288 @@ export function InspectionDrawer({
   const tierColor = getTierColor(node.rttMs, DARK_PALETTE);
   const isMerged = node.roles.targetHost && node.roles.transitRouter;
 
-  const statusColorClass =
+  const statusVariant =
     node.status === 'up'
-      ? 'border-teal-500/40 bg-teal-500/15 text-teal-300'
+      ? 'success'
       : node.status === 'down'
-        ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
+        ? 'destructive'
         : node.status === 'skipped'
-          ? 'border-slate-500/40 bg-slate-500/15 text-slate-300'
-          : 'border-amber-500/40 bg-amber-500/15 text-amber-300';
+          ? 'muted'
+          : 'warning';
 
   return (
-    <aside
-      className="flex h-full w-80 shrink-0 flex-col border-l border-[#253357] bg-[#11182c]/95 text-slate-200 shadow-2xl backdrop-blur sm:w-96"
-      aria-label="Node inspection drawer"
-    >
+    <>
+      {/* Mobile backdrop overlay */}
+      <div
+        className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px] md:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        className="animate-hr-drawer fixed inset-y-0 right-0 z-40 flex h-full w-[min(92vw,24rem)] shrink-0 flex-col border-l border-border bg-card text-card-foreground shadow-2xl md:static md:z-auto md:w-96"
+        aria-label="Node inspection drawer"
+      >
       {/* Header */}
-      <div className="flex items-start justify-between gap-2 border-b border-[#253357] px-4 py-3">
+      <div className="flex items-start justify-between gap-2 border-b border-border px-4 py-3.5">
         <div className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-slate-100">
+          <h2 className="truncate text-sm font-semibold tracking-tight text-foreground">
             {node.displayLabel || node.ip || node.id}
           </h2>
           {node.ip && (
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="mono truncate text-xs text-slate-400">{node.ip}</span>
+            <div className="mt-1 flex items-center gap-1.5">
+              <span className="mono truncate text-xs text-muted-foreground">{node.ip}</span>
               <button
                 type="button"
-                onClick={handleCopyIp}
-                className="rounded border border-[#2d3e69] bg-[#18223d] px-1.5 py-0.5 text-[10px] font-medium text-slate-300 hover:bg-[#223054]"
+                onClick={() => void handleCopyIp()}
+                className="inline-flex h-5 items-center gap-1 rounded border border-border bg-muted px-1.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer"
                 title="Copy IP address"
               >
-                {copiedIp ? 'Copied' : 'Copy'}
+                {copiedIp ? (
+                  <>
+                    <Check className="h-2.5 w-2.5 text-emerald-400" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-2.5 w-2.5" />
+                    Copy
+                  </>
+                )}
               </button>
             </div>
           )}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="icon-sm"
           onClick={onClose}
-          className="rounded-md p-1 text-slate-400 hover:bg-[#1e2a4a] hover:text-slate-100"
           aria-label="Close inspection drawer"
         >
-          ✕
-        </button>
+          <X className="h-4 w-4" />
+        </Button>
       </div>
 
-      {/* Scrollable content */}
-      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3 text-xs">
-        {/* Composable Role Badges + Target Status */}
+      {/* Scrollable body */}
+      <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4 text-xs">
+        {/* Role & Status Badges */}
         <div className="flex flex-wrap gap-1.5">
-          {node.isOrigin && (
-            <span className="rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 font-medium text-sky-300">
-              Origin
-            </span>
-          )}
-          {node.roles.targetHost && (
-            <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-medium text-emerald-300">
-              Target Host
-            </span>
-          )}
-          {node.roles.transitRouter && (
-            <span className="rounded-full border border-indigo-500/40 bg-indigo-500/15 px-2.5 py-0.5 font-medium text-indigo-300">
-              Transit Router
-            </span>
-          )}
+          {node.isOrigin && <Badge variant="info">Origin</Badge>}
+          {node.roles.targetHost && <Badge variant="success">Target Host</Badge>}
+          {node.roles.transitRouter && <Badge variant="indigo">Transit Router</Badge>}
           {node.roles.silentHop && (
-            <span className="rounded-full border border-dashed border-slate-500 bg-slate-500/10 px-2.5 py-0.5 font-medium text-slate-300">
+            <Badge variant="outline" className="border-dashed text-muted-foreground">
               Silent Hop
-            </span>
+            </Badge>
           )}
-          {/* Status shown ONLY when roles.targetHost */}
           {node.roles.targetHost && node.status && (
-            <span className={`rounded-full border px-2.5 py-0.5 font-medium capitalize ${statusColorClass}`}>
+            <Badge variant={statusVariant} className="capitalize">
               {node.status}
-            </span>
+            </Badge>
           )}
         </div>
 
-        {/* Anomaly badges */}
+        {/* Anomalies */}
         {(node.anomalies.hasIntraTraceLoop ||
           node.anomalies.hasDuplicateTtl ||
           node.anomalies.hasIncompleteTrace ||
           node.timedOut) && (
           <div className="flex flex-wrap gap-1.5">
             {node.anomalies.hasIntraTraceLoop && (
-              <span className="rounded border border-orange-500/45 bg-orange-500/15 px-2 py-0.5 text-[11px] font-medium text-orange-300">
+              <Badge variant="orange" className="rounded-md">
+                <AlertTriangle className="h-3 w-3" />
                 Intra-trace loop
-              </span>
+              </Badge>
             )}
             {node.anomalies.hasDuplicateTtl && (
-              <span className="rounded border border-amber-500/45 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+              <Badge variant="warning" className="rounded-md">
                 Duplicate TTL
-              </span>
+              </Badge>
             )}
             {node.anomalies.hasIncompleteTrace && (
-              <span className="rounded border border-slate-500/45 bg-slate-500/15 px-2 py-0.5 text-[11px] font-medium text-slate-300">
+              <Badge variant="muted" className="rounded-md">
                 Incomplete trace
-              </span>
+              </Badge>
             )}
             {node.timedOut && (
-              <span className="rounded border border-rose-500/45 bg-rose-500/15 px-2 py-0.5 text-[11px] font-medium text-rose-300">
+              <Badge variant="destructive" className="rounded-md">
                 Host timed out
-              </span>
+              </Badge>
             )}
           </div>
         )}
 
-        {/* Compact Origin View */}
+        {/* Origin Summary */}
         {node.isOrigin && (
-          <div className="space-y-2 rounded-lg border border-[#253357] bg-[#18223d]/60 p-3">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
               Scan Summary
             </div>
-            <div className="grid grid-cols-2 gap-y-1.5">
-              <span className="text-slate-400">Format</span>
-              <span className="text-right uppercase text-slate-200">
+            <div className="grid grid-cols-2 gap-y-2">
+              <span className="text-muted-foreground">Format</span>
+              <span className="text-right font-medium uppercase text-foreground">
                 {scan.metadata.sourceFormat}
               </span>
-              <span className="text-slate-400">Nmap version</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Nmap version</span>
+              <span className="mono text-right text-foreground">
                 {scan.metadata.scannerVersion ?? '—'}
               </span>
-              <span className="text-slate-400">Hosts (up / total)</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Hosts (up / total)</span>
+              <span className="mono text-right text-foreground">
                 {scan.metadata.summary.up} / {scan.metadata.summary.total}
               </span>
-              <span className="text-slate-400">Transit routers</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Transit routers</span>
+              <span className="mono text-right text-foreground">
                 {scan.metadata.summary.transitRouters}
               </span>
-              <span className="text-slate-400">Silent hops</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Silent hops</span>
+              <span className="mono text-right text-foreground">
                 {scan.metadata.summary.silentHops}
               </span>
-              <span className="text-slate-400">Edges</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Edges</span>
+              <span className="mono text-right text-foreground">
                 {scan.metadata.summary.edges}
               </span>
-              <span className="text-slate-400">Elapsed</span>
-              <span className="mono text-right text-slate-200">
+              <span className="text-muted-foreground">Elapsed</span>
+              <span className="mono text-right text-foreground">
                 {formatElapsed(scan.metadata.elapsedSec)}
               </span>
-              <span className="text-slate-400">Started</span>
-              <span className="mono text-right text-[10px] text-slate-300">
+              <span className="text-muted-foreground">Started</span>
+              <span className="mono text-right text-[10px] text-muted-foreground">
                 {formatTimestamp(scan.metadata.startedAt)}
               </span>
             </div>
             {scan.metadata.args && (
-              <div className="mt-2 border-t border-[#253357] pt-2">
-                <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-400">
-                  Command
+              <>
+                <Separator />
+                <div>
+                  <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                    Command
+                  </div>
+                  <div className="mono break-all rounded-md border border-border bg-background p-2 text-[10px] text-muted-foreground">
+                    {scan.metadata.args}
+                  </div>
                 </div>
-                <div className="mono break-all rounded bg-[#0b1020] p-2 text-[10px] text-slate-300">
-                  {scan.metadata.args}
-                </div>
-              </div>
+              </>
             )}
           </div>
         )}
 
-        {/* Compact Silent Hop View */}
+        {/* Silent Hop */}
         {node.roles.silentHop && (
-          <div className="space-y-2.5 rounded-lg border border-dashed border-[#3b4d78] bg-[#18223d]/50 p-3">
-            <p className="leading-relaxed text-slate-300">
+          <div className="space-y-3 rounded-lg border border-dashed border-zinc-700 bg-muted/30 p-3.5">
+            <p className="leading-relaxed text-muted-foreground">
               Per-branch placeholder for an unresponsive TTL gap between{' '}
-              <strong>Origin</strong> and the last responsive hop on this trace. Never merged
-              across branches.
+              <span className="font-medium text-foreground">Origin</span> and the last responsive
+              hop on this trace. Never merged across branches.
             </p>
             <div className="flex items-center justify-between">
-              <span className="text-slate-400">Hop TTL</span>
-              <span className="mono font-medium text-slate-100">
+              <span className="text-muted-foreground">Hop TTL</span>
+              <span className="mono font-semibold text-foreground">
                 {node.hopCount ?? '—'}
               </span>
             </div>
             {node.silentForTargetId && scan.nodes[node.silentForTargetId] && (
               <div className="pt-1">
-                <div className="mb-1 text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="mb-1.5 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Trace Target
                 </div>
                 <button
                   type="button"
                   onClick={() => onJumpToNode(node.silentForTargetId!)}
-                  className="flex w-full items-center justify-between rounded border border-[#2c3e68] bg-[#0b1020] px-2.5 py-1.5 text-left hover:border-sky-500/60"
+                  className="flex w-full items-center justify-between rounded-md border border-border bg-background px-3 py-2 text-left transition-colors hover:bg-accent cursor-pointer"
                 >
-                  <span className="truncate font-medium text-sky-300">
+                  <span className="truncate font-medium text-foreground">
                     {scan.nodes[node.silentForTargetId].displayLabel ||
                       node.silentForTargetId}
                   </span>
-                  <span className="text-[10px] text-slate-400">Jump →</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 </button>
               </div>
             )}
           </div>
         )}
 
-        {/* Distance & Provenance (non-origin, non-silent) */}
+        {/* Distance & Latency Metrics */}
         {!node.isOrigin && !node.roles.silentHop && (
-          <div className="space-y-2 rounded-lg border border-[#253357] bg-[#18223d]/60 p-3">
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+          <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-md border border-border bg-background p-2.5">
+                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Hop Count
                 </div>
-                <div className="mono mt-0.5 text-base font-semibold text-slate-100">
+                <div className="mono mt-1 text-lg font-semibold leading-none text-foreground">
                   {node.hopCount !== null ? node.hopCount : 'Unplaced'}
                 </div>
-                <span className="mt-1 inline-block rounded bg-[#0b1020] px-1.5 py-0.5 text-[10px] text-slate-300">
+                <Badge variant="muted" className="mt-2 rounded px-1.5 py-0 text-[10px]">
                   {formatHopSource(node.hopCountSource)}
-                </span>
+                </Badge>
               </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+              <div className="rounded-md border border-border bg-background p-2.5">
+                <div className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   RTT
                 </div>
-                <div className="mono mt-0.5 flex items-center gap-1.5 text-base font-semibold text-slate-100">
+                <div className="mono mt-1 flex items-center gap-1.5 text-lg font-semibold leading-none text-foreground">
                   <span
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: tierColor }}
                   />
                   {formatRtt(node.rttMs)}
                 </div>
-                <div className="mt-1 flex flex-wrap gap-1">
-                  <span className="rounded bg-[#0b1020] px-1.5 py-0.5 text-[10px] text-slate-300">
+                <div className="mt-2 flex flex-wrap gap-1">
+                  <Badge variant="muted" className="rounded px-1.5 py-0 text-[10px]">
                     {formatRttSource(node.rttSource)}
-                  </span>
-                  <span className="rounded bg-[#0b1020] px-1.5 py-0.5 text-[10px] text-slate-400">
+                  </Badge>
+                  <Badge variant="outline" className="rounded px-1.5 py-0 text-[10px] text-muted-foreground">
                     {getTierLabel(tier)}
-                  </span>
+                  </Badge>
                 </div>
               </div>
             </div>
 
             {node.observedTtls.length > 0 && (
-              <div className="flex items-center justify-between border-t border-[#253357] pt-2 text-[11px]">
-                <span className="text-slate-400">Observed TTLs</span>
-                <span className="mono text-slate-200">{node.observedTtls.join(', ')}</span>
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-muted-foreground">Observed TTLs</span>
+                <span className="mono text-foreground">{node.observedTtls.join(', ')}</span>
               </div>
             )}
 
-            {/* Expandable RTT Breakdown */}
-            <div className="border-t border-[#253357] pt-2">
+            <Separator />
+
+            <div>
               <button
                 type="button"
                 onClick={() => setRttExpanded((v) => !v)}
-                className="flex w-full items-center justify-between text-[11px] font-medium text-sky-300 hover:text-sky-200"
+                className="flex w-full items-center justify-between text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground cursor-pointer"
               >
                 <span>RTT breakdown</span>
-                <span>{rttExpanded ? '▾' : '▸'}</span>
+                {rttExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
               </button>
               {rttExpanded && (
-                <div className="mono mt-2 grid grid-cols-2 gap-y-1 text-[11px]">
-                  <span className="font-sans text-slate-400">Host probe</span>
-                  <span className="text-right">{formatRtt(node.rttDetails.probeMs)}</span>
-                  <span className="font-sans text-slate-400">Probe variance</span>
-                  <span className="text-right">{formatRtt(node.rttDetails.probeVarMs)}</span>
-                  <span className="font-sans text-slate-400">Timeout</span>
-                  <span className="text-right">{formatRtt(node.rttDetails.timeoutMs)}</span>
-                  <span className="font-sans text-slate-400">Final hop</span>
-                  <span className="text-right">{formatRtt(node.rttDetails.finalHopMs)}</span>
-                  <span className="font-sans text-slate-400">Transit min / med / max</span>
-                  <span className="text-right">
+                <div className="mono mt-2.5 grid grid-cols-2 gap-y-1.5 text-[11px]">
+                  <span className="font-sans text-muted-foreground">Host probe</span>
+                  <span className="text-right text-foreground">{formatRtt(node.rttDetails.probeMs)}</span>
+                  <span className="font-sans text-muted-foreground">Probe variance</span>
+                  <span className="text-right text-foreground">{formatRtt(node.rttDetails.probeVarMs)}</span>
+                  <span className="font-sans text-muted-foreground">Timeout</span>
+                  <span className="text-right text-foreground">{formatRtt(node.rttDetails.timeoutMs)}</span>
+                  <span className="font-sans text-muted-foreground">Final hop</span>
+                  <span className="text-right text-foreground">{formatRtt(node.rttDetails.finalHopMs)}</span>
+                  <span className="font-sans text-muted-foreground">Transit min / med / max</span>
+                  <span className="text-right text-foreground">
                     {formatRtt(node.rttDetails.transitMinMs)} /{' '}
                     {formatRtt(node.rttDetails.transitMedianMs)} /{' '}
                     {formatRtt(node.rttDetails.transitMaxMs)}
                   </span>
                   {node.rttDetails.transitSamplesMs.length > 0 && (
                     <>
-                      <span className="col-span-2 mt-1 font-sans text-[10px] text-slate-400">
+                      <span className="col-span-2 mt-1 font-sans text-[10px] text-muted-foreground">
                         Samples ({node.rttDetails.transitSamplesMs.length})
                       </span>
-                      <span className="col-span-2 break-words rounded bg-[#0b1020] p-1.5 text-[10px] text-slate-300">
+                      <span className="col-span-2 break-words rounded-md border border-border bg-background p-2 text-[10px] text-muted-foreground">
                         {node.rttDetails.transitSamplesMs.map((s) => formatRtt(s)).join(', ')}
                       </span>
                     </>
@@ -333,37 +363,39 @@ export function InspectionDrawer({
 
         {/* Host Metadata */}
         {!node.isOrigin && !node.roles.silentHop && (node.hostnames.length > 0 || node.mac || node.statusReason) && (
-          <div className="space-y-1.5 rounded-lg border border-[#253357] bg-[#18223d]/40 p-3">
+          <div className="space-y-2.5 rounded-lg border border-border bg-muted/30 p-3.5">
             {node.hostnames.length > 0 && (
               <div>
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   Hostnames
                 </div>
-                <div className="mt-1 space-y-0.5">
+                <div className="space-y-1">
                   {node.hostnames.map((h, i) => (
                     <div key={`${h.name}-${i}`} className="flex items-center justify-between gap-2">
-                      <span className="mono truncate text-slate-200">{h.name}</span>
-                      <span className="shrink-0 text-[10px] text-slate-400">{h.type}</span>
+                      <span className="mono truncate text-foreground">{h.name}</span>
+                      <Badge variant="muted" className="px-1.5 py-0 text-[9px] uppercase">
+                        {h.type}
+                      </Badge>
                     </div>
                   ))}
                 </div>
               </div>
             )}
             {node.mac && (
-              <div className="border-t border-[#253357]/70 pt-1.5">
-                <div className="text-[10px] uppercase tracking-wider text-slate-400">
+              <div className={node.hostnames.length > 0 ? 'border-t border-border pt-2.5' : ''}>
+                <div className="mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
                   MAC / Vendor
                 </div>
-                <div className="mono mt-0.5 text-slate-200">{node.mac.address}</div>
+                <div className="mono text-foreground">{node.mac.address}</div>
                 {node.mac.vendor && (
-                  <div className="text-slate-400">{node.mac.vendor}</div>
+                  <div className="mt-0.5 text-muted-foreground">{node.mac.vendor}</div>
                 )}
               </div>
             )}
             {node.roles.targetHost && node.statusReason && (
-              <div className="flex items-center justify-between border-t border-[#253357]/70 pt-1.5 text-[11px]">
-                <span className="text-slate-400">Reason</span>
-                <span className="mono text-slate-300">
+              <div className="flex items-center justify-between border-t border-border pt-2 text-[11px]">
+                <span className="text-muted-foreground">Reason</span>
+                <span className="mono text-foreground">
                   {node.statusReason}
                   {node.statusReasonTtl !== null ? ` (ttl ${node.statusReasonTtl})` : ''}
                 </span>
@@ -372,21 +404,21 @@ export function InspectionDrawer({
           </div>
         )}
 
-        {/* Own Traceroute Path (shown for Target Hosts and Merged nodes) */}
+        {/* Traceroute Path */}
         {ownTrace && ownTrace.hops.length > 0 && (
-          <div className="rounded-lg border border-[#253357] bg-[#18223d]/40 p-3">
+          <div className="rounded-lg border border-border bg-muted/30 p-3.5">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 {isMerged ? 'Own Traceroute Path' : 'Traceroute Path'}
               </span>
               {ownTrace.proto && (
-                <span className="mono text-[10px] text-slate-400">
+                <Badge variant="muted" className="mono px-1.5 py-0 text-[10px]">
                   {ownTrace.proto}
                   {ownTrace.port !== null ? `:${ownTrace.port}` : ''}
-                </span>
+                </Badge>
               )}
             </div>
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {ownTrace.hops.map((hop, idx) => {
                 const hopNode = scan.nodes[hop.nodeId];
                 return (
@@ -394,22 +426,22 @@ export function InspectionDrawer({
                     key={`${hop.ttl}-${hop.nodeId}-${idx}`}
                     type="button"
                     onClick={() => onJumpToNode(hop.nodeId)}
-                    className="flex w-full items-center gap-2 rounded border border-transparent px-2 py-1 text-left hover:border-[#2f406b] hover:bg-[#0b1020]/70"
+                    className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent cursor-pointer"
                   >
-                    <span className="mono w-5 shrink-0 text-[10px] text-slate-500">
+                    <span className="mono w-5 shrink-0 text-[10px] text-muted-foreground">
                       #{hop.ttl}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-slate-200">
+                    <span className="min-w-0 flex-1 truncate text-foreground">
                       {hop.isSilent
                         ? 'Silent hop'
                         : hopNode?.displayLabel || hop.hostname || hop.ip || hop.nodeId}
                     </span>
                     {hop.isLoop && (
-                      <span className="rounded bg-orange-500/20 px-1 text-[9px] text-orange-300">
+                      <Badge variant="orange" className="px-1.5 py-0 text-[9px]">
                         loop
-                      </span>
+                      </Badge>
                     )}
-                    <span className="mono shrink-0 text-[10px] text-slate-400">
+                    <span className="mono shrink-0 text-[10px] text-muted-foreground">
                       {hop.isSilent ? '—' : formatRtt(hop.rttMs)}
                     </span>
                   </button>
@@ -419,23 +451,23 @@ export function InspectionDrawer({
           </div>
         )}
 
-        {/* Traversing Target Hosts (shown for Transit Routers and Merged nodes) */}
+        {/* Traversing Target Hosts */}
         {node.roles.transitRouter && (
-          <div className="rounded-lg border border-[#253357] bg-[#18223d]/40 p-3">
+          <div className="rounded-lg border border-border bg-muted/30 p-3.5">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Traversing Target Hosts
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Traversing Targets
               </span>
-              <span className="mono text-[10px] text-slate-400">
+              <Badge variant="muted" className="mono px-1.5 py-0 text-[10px]">
                 {traversingTargets.length}
-              </span>
+              </Badge>
             </div>
             {traversingTargets.length === 0 ? (
-              <div className="text-[11px] text-slate-500">
+              <div className="text-[11px] text-muted-foreground">
                 No downstream target traces traverse this router.
               </div>
             ) : (
-              <div className="space-y-1">
+              <div className="space-y-0.5">
                 {traversingTargets.map((tid) => {
                   const tNode = scan.nodes[tid];
                   if (!tNode) return null;
@@ -444,12 +476,12 @@ export function InspectionDrawer({
                       key={tid}
                       type="button"
                       onClick={() => onJumpToNode(tid)}
-                      className="flex w-full items-center justify-between gap-2 rounded border border-transparent px-2 py-1 text-left hover:border-[#2f406b] hover:bg-[#0b1020]/70"
+                      className="flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent cursor-pointer"
                     >
-                      <span className="truncate text-sky-300">
+                      <span className="truncate font-medium text-foreground">
                         {tNode.displayLabel || tNode.ip || tid}
                       </span>
-                      <span className="mono shrink-0 text-[10px] text-slate-400">
+                      <span className="mono shrink-0 text-[10px] text-muted-foreground">
                         {formatRtt(tNode.rttMs)}
                       </span>
                     </button>
@@ -460,31 +492,35 @@ export function InspectionDrawer({
           </div>
         )}
 
-        {/* Ports & Extra Ports */}
+        {/* Ports */}
         {(node.ports.length > 0 || node.extraPorts.length > 0) && (
-          <div className="rounded-lg border border-[#253357] bg-[#18223d]/40 p-3">
+          <div className="rounded-lg border border-border bg-muted/30 p-3.5">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Ports
               </span>
-              <span className="mono text-[10px] text-slate-400">{node.ports.length}</span>
+              <Badge variant="muted" className="mono px-1.5 py-0 text-[10px]">
+                {node.ports.length}
+              </Badge>
             </div>
             {node.ports.length > 0 && (
               <div className="space-y-1.5">
                 {node.ports.map((p, idx) => (
                   <div
                     key={`${p.protocol}-${p.portId}-${idx}`}
-                    className="rounded bg-[#0b1020]/70 px-2 py-1.5"
+                    className="rounded-md border border-border bg-background px-2.5 py-2"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="mono font-medium text-slate-200">
+                      <span className="mono font-medium text-foreground">
                         {p.portId}/{p.protocol}
                         {p.tunnel === 'ssl' ? ' (ssl)' : ''}
                       </span>
-                      <span className="text-[10px] text-teal-300">{p.state}</span>
+                      <Badge variant="success" className="px-1.5 py-0 text-[10px]">
+                        {p.state}
+                      </Badge>
                     </div>
                     {(p.service || p.product || p.version) && (
-                      <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                      <div className="mt-1 truncate text-[11px] text-muted-foreground">
                         {[p.service, p.product, p.version].filter(Boolean).join(' · ')}
                       </div>
                     )}
@@ -493,7 +529,7 @@ export function InspectionDrawer({
               </div>
             )}
             {node.extraPorts.length > 0 && (
-              <div className="mt-2 space-y-0.5 border-t border-[#253357] pt-2 text-[11px] text-slate-400">
+              <div className="mt-2.5 space-y-0.5 border-t border-border pt-2 text-[11px] text-muted-foreground">
                 {node.extraPorts.map((ep, idx) => (
                   <div key={`${ep.state}-${idx}`}>
                     {ep.count} {ep.state}
@@ -508,31 +544,31 @@ export function InspectionDrawer({
 
         {/* OS Detection */}
         {node.os && (node.os.matches.length > 0 || node.os.deviceTypes.length > 0 || node.os.uptimeSeconds !== null) && (
-          <div className="rounded-lg border border-[#253357] bg-[#18223d]/40 p-3">
-            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="rounded-lg border border-border bg-muted/30 p-3.5">
+            <div className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
               OS Fingerprint
             </div>
             {node.os.matches.length > 0 && (
               <div className="space-y-1.5">
                 {node.os.matches.slice(0, 5).map((m, idx) => (
                   <div key={`${m.name}-${idx}`} className="flex items-start justify-between gap-2">
-                    <span className="text-slate-200">{m.name}</span>
-                    <span className="mono shrink-0 text-[10px] text-amber-300">
+                    <span className="text-foreground">{m.name}</span>
+                    <Badge variant="warning" className="mono shrink-0 px-1.5 py-0 text-[10px]">
                       {m.accuracy}%
-                    </span>
+                    </Badge>
                   </div>
                 ))}
               </div>
             )}
             {node.os.deviceTypes.length > 0 && (
-              <div className="mt-2 text-[11px] text-slate-400">
-                Type: <span className="text-slate-200">{node.os.deviceTypes.join(', ')}</span>
+              <div className="mt-2 text-[11px] text-muted-foreground">
+                Type: <span className="text-foreground">{node.os.deviceTypes.join(', ')}</span>
               </div>
             )}
             {node.os.uptimeSeconds !== null && (
-              <div className="mt-1 text-[11px] text-slate-400">
+              <div className="mt-1 text-[11px] text-muted-foreground">
                 Uptime:{' '}
-                <span className="mono text-slate-200">
+                <span className="mono text-foreground">
                   {Math.floor(node.os.uptimeSeconds / 86400)}d{' '}
                   {Math.floor((node.os.uptimeSeconds % 86400) / 3600)}h
                 </span>
@@ -542,5 +578,6 @@ export function InspectionDrawer({
         )}
       </div>
     </aside>
+    </>
   );
 }

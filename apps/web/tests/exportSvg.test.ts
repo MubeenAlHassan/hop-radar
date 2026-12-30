@@ -48,7 +48,7 @@ describe('pure-vector SVG export', () => {
         expect(svg).toContain('#ffffff');
       } else {
         expect(svg).toContain('#2dd4bf');
-        expect(svg).toContain('#0b1020');
+        expect(svg).toContain('#09090b');
       }
     }
   });
