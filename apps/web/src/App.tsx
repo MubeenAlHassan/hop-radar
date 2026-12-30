@@ -50,6 +50,7 @@ import { ScanLauncher } from './components/ScanLauncher.tsx';
 import { SearchBar } from './components/SearchBar.tsx';
 import { Badge } from './components/ui/badge.tsx';
 import { Button } from './components/ui/button.tsx';
+import { Checkbox } from './components/ui/checkbox.tsx';
 import { Separator } from './components/ui/separator.tsx';
 import { useToast } from './components/ui/toast.tsx';
 import { Tooltip } from './components/ui/tooltip.tsx';
@@ -457,11 +458,9 @@ export function App() {
               </div>
               {latencyScale === 'linear' && (
                 <label className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-[11px] text-muted-foreground hover:text-foreground">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={useP95Cap}
-                    onChange={(e) => setUseP95Cap(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-zinc-600 bg-background accent-zinc-100"
+                    onCheckedChange={setUseP95Cap}
                   />
                   <span>p95 cap</span>
                 </label>
@@ -502,8 +501,9 @@ export function App() {
           {warnings.length > 0 && (
             <button
               type="button"
+              aria-expanded={warningsExpanded}
               onClick={() => setWarningsExpanded((v) => !v)}
-              className="cursor-pointer"
+              className="cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               <Badge variant="warning" className="h-7 rounded-md px-2 text-[11px]">
                 <AlertTriangle className="h-3 w-3" />
@@ -642,7 +642,7 @@ export function App() {
               </Button>
             </Tooltip>
             <Separator orientation="vertical" className="mx-0.5" />
-            <Tooltip label="Reset zoom" shortcut="0">
+            <Tooltip label="Reset zoom" shortcut="0" align="end">
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -652,7 +652,7 @@ export function App() {
                 <RotateCcw className="h-3.5 w-3.5" />
               </Button>
             </Tooltip>
-            <Tooltip label="Fit graph" shortcut="F">
+            <Tooltip label="Fit graph" shortcut="F" align="end">
               <Button
                 variant="ghost"
                 size="icon-sm"

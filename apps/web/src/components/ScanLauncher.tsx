@@ -239,9 +239,9 @@ export function ScanLauncher({
         'w-full max-w-xl overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-2xl',
         mode === 'modal' && 'animate-hr-modal',
       )}
-      role="dialog"
+      role={mode === 'modal' ? 'dialog' : undefined}
       aria-modal={mode === 'modal' ? true : undefined}
-      aria-label={mode === 'empty' ? 'HopRadar welcome' : 'Load scan'}
+      aria-label={mode === 'modal' ? 'Load scan' : undefined}
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-4">

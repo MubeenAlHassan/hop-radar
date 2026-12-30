@@ -89,10 +89,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
 /* Subtle dark radar background dot grid helper */
 .bg-radar-grid {
   background-image: radial-gradient(circle, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
@@ -166,6 +162,11 @@ body {
   .animate-hr-drawer,
   .animate-hr-toast {
     animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
 

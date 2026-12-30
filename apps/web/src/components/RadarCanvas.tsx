@@ -590,6 +590,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                     className="hr-node cursor-pointer"
                     role="button"
                     tabIndex={0}
+                    aria-pressed={isSelected}
                     aria-label={`${node.displayLabel || node.ip || id}, ${getRoleLabel(node)}${node.hopCount !== null ? `, hop ${node.hopCount}` : ''}${node.rttMs !== null ? `, RTT ${formatRtt(node.rttMs)}` : ''}`}
                     opacity={isDimmed ? 0.2 : 1}
                     onMouseEnter={(e) => handleNodeEnter(node, e)}
@@ -619,7 +620,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                       cy={pos.y}
                       r={pos.outerR + 7}
                       fill="none"
-                      stroke="#fafafa"
+                      stroke={palette.text}
                       strokeWidth={1.75}
                       strokeDasharray="2 2"
                     />

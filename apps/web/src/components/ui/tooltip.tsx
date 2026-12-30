@@ -5,6 +5,7 @@ export interface TooltipProps {
   label: string;
   shortcut?: string;
   side?: 'top' | 'bottom';
+  align?: 'center' | 'end';
   children: ReactNode;
   className?: string;
 }
@@ -16,6 +17,7 @@ export function Tooltip({
   label,
   shortcut,
   side = 'top',
+  align = 'center',
   children,
   className,
 }: TooltipProps) {
@@ -25,8 +27,9 @@ export function Tooltip({
       <span
         role="tooltip"
         className={cn(
-          'pointer-events-none absolute left-1/2 z-50 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100',
+          'pointer-events-none absolute z-50 flex items-center gap-1.5 whitespace-nowrap rounded-md border border-border bg-popover px-2 py-1 text-[11px] font-medium text-popover-foreground opacity-0 shadow-lg transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100',
           side === 'top' ? 'bottom-full mb-2' : 'top-full mt-2',
+          align === 'center' ? 'left-1/2 -translate-x-1/2' : 'right-0',
         )}
       >
         <span>{label}</span>

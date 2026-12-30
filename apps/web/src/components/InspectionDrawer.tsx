@@ -456,7 +456,7 @@ export function InspectionDrawer({
           <div className="rounded-lg border border-border bg-muted/30 p-3.5">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Traversing Targets
+                Traversing Target Hosts
               </span>
               <Badge variant="muted" className="mono px-1.5 py-0 text-[10px]">
                 {traversingTargets.length}
