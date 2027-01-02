@@ -9,9 +9,9 @@ import {
   RadarIcon,
   RefreshCwIcon,
   ShieldAlertIcon,
-  SparklesIcon,
   TerminalIcon,
   UploadCloudIcon,
+  WaypointsIcon,
   XIcon,
 } from 'lucide-react';
 import {
@@ -34,7 +34,10 @@ import {
   type ScanTiming,
 } from '@/lib/api';
 import { copyToClipboard } from '@/lib/format';
+import { createDefaultFilters, evaluateFilters } from '@/lib/filters';
+import { computeLayout } from '@/lib/layout';
 import { cn } from '@/lib/utils';
+import { RadarCanvas } from './RadarCanvas.tsx';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   AlertDialog,
@@ -77,6 +80,10 @@ export interface ScanLauncherProps {
   onLiveScanStarted: (info: LiveScanInfo) => void;
   onClose?: () => void;
 }
+
+const EMPTY_SEARCH_MATCH_IDS = new Set<string>();
+const EMPTY_DEVICE_OVERRIDES = {};
+const NOOP_SELECT_NODE = () => {};
 
 const MAX_MB = Math.round(DEFAULT_MAX_INPUT_BYTES / (1024 * 1024));
 
@@ -137,6 +144,40 @@ export function ScanLauncher({
     () => CURATED_PROFILES.find((p) => p.id === profileId) ?? CURATED_PROFILES[0],
     [profileId],
   );
+
+  const samplePreview = useMemo(() => {
+    if (mode !== 'empty') return null;
+    const result = parseScan(SAMPLE_SCAN_XML, { format: 'xml' });
+    if (!result.ok) return null;
+    const scan = result.scan;
+    const filterEval = evaluateFilters(scan, createDefaultFilters());
+    const layout = computeLayout(scan, {
+      mode: 'hop',
+      latencyScale: 'log',
+      useP95Cap: false,
+      nodeStyle: 'icons',
+    });
+    let routers = 0;
+    let silentHops = 0;
+    for (const id of scan.nodeOrder) {
+      const node = scan.nodes[id];
+      if (!node) continue;
+      if (node.roles.transitRouter) routers += 1;
+      if (node.roles.silentHop) silentHops += 1;
+    }
+    const loops = Object.values(scan.edges).filter((e) => e.kind === 'loop' || e.hasLoop).length;
+    return {
+      scan,
+      filterEval,
+      layout,
+      stats: {
+        nodes: scan.nodeOrder.length,
+        routers,
+        silentHops,
+        loops,
+      },
+    };
+  }, [mode]);
 
   const profileItems = useMemo(
     () =>
@@ -313,12 +354,17 @@ export function ScanLauncher({
       {/* Header */}
       <div className="flex items-start justify-between gap-4 px-6 pt-6 pb-4">
         <div className="flex items-start gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
-            <RadarIcon className="size-4.5 text-info" aria-hidden="true" />
+          <div
+            className={cn(
+              'flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground',
+              mode === 'empty' ? 'size-10' : 'size-9',
+            )}
+          >
+            <RadarIcon className={cn(mode === 'empty' ? 'size-5' : 'size-4.5', 'text-info')} aria-hidden="true" />
           </div>
           <div>
             {mode === 'empty' ? (
-              <h1 translate="no" className="text-base font-semibold leading-tight tracking-tight text-foreground">
+              <h1 translate="no" className="text-xl font-semibold leading-tight tracking-tight text-foreground">
                 HopRadar
               </h1>
             ) : (
@@ -356,7 +402,7 @@ export function ScanLauncher({
         <div className="px-6">
           <TabsList className="grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
             <TabsTrigger value="sample" className="h-8 text-xs">
-              <SparklesIcon data-icon="inline-start" aria-hidden="true" />
+              <WaypointsIcon data-icon="inline-start" aria-hidden="true" />
               Sample
             </TabsTrigger>
             <TabsTrigger value="upload" className="h-8 text-xs">
@@ -409,11 +455,27 @@ export function ScanLauncher({
                 </Button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-3 px-1 text-[11px] text-muted-foreground">
-              <span>• Hop count &amp; latency modes</span>
-              <span>• Click any node to inspect</span>
-              <span>• SVG &amp; PNG export</span>
-            </div>
+            {samplePreview && (
+              <div className="mono flex flex-wrap items-center gap-x-2.5 gap-y-1 px-1 text-[11px] text-muted-foreground tabular-nums">
+                <span>{samplePreview.stats.nodes} nodes</span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {samplePreview.stats.routers} router{samplePreview.stats.routers === 1 ? '' : 's'}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {samplePreview.stats.silentHops} silent hop{samplePreview.stats.silentHops === 1 ? '' : 's'}
+                </span>
+                {samplePreview.stats.loops > 0 && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-orange">
+                      {samplePreview.stats.loops} routing loop{samplePreview.stats.loops === 1 ? '' : 's'}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
           </TabsContent>
 
           {/* Tab 2: Upload */}
@@ -835,8 +897,30 @@ export function ScanLauncher({
 
   if (mode === 'empty') {
     return (
-      <div className="bg-radar-grid flex h-full w-full items-center justify-center bg-background p-6">
-        <Card className="w-full max-w-xl gap-0 overflow-hidden py-0 shadow-2xl">
+      <div className="bg-radar-grid relative flex h-full w-full items-center justify-center overflow-hidden bg-background p-6">
+        {samplePreview && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 select-none opacity-45"
+          >
+            <RadarCanvas
+              scan={samplePreview.scan}
+              layout={samplePreview.layout}
+              filterEval={samplePreview.filterEval}
+              selectedId={null}
+              searchMatchIds={EMPTY_SEARCH_MATCH_IDS}
+              nodeStyle="icons"
+              deviceOverrides={EMPTY_DEVICE_OVERRIDES}
+              onSelectNode={NOOP_SELECT_NODE}
+              preview
+            />
+          </div>
+        )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_0%,var(--background)_80%)]"
+        />
+        <Card className="relative z-10 w-full max-w-xl gap-0 overflow-hidden bg-card/95 py-0 shadow-2xl backdrop-blur-md">
           {content}
         </Card>
       </div>

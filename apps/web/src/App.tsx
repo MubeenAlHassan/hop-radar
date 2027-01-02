@@ -4,6 +4,7 @@ import {
   CircleDotIcon,
   DownloadIcon,
   EyeIcon,
+  FilterXIcon,
   FolderOpenIcon,
   LayoutGridIcon,
   Maximize2Icon,
@@ -11,9 +12,10 @@ import {
   PanelLeftIcon,
   PlusIcon,
   RadarIcon,
+  RadioIcon,
   RotateCcwIcon,
   SlidersHorizontalIcon,
-  SparklesIcon,
+  XIcon,
 } from 'lucide-react';
 import {
   mergeDhcpLeasesIntoScan,
@@ -797,9 +799,20 @@ export function App() {
   }, [scan, searchDropdownOpen, launcherOpen, exportOpen, enrichOpen, filtersOpen, displayOpen, selectedId, handleSelectNodeWithFocus]);
 
   const filtersActive = hasActiveFilters(filters);
+  const onlyOriginVisible =
+    Boolean(scan && filterEval) &&
+    filtersActive &&
+    scan!.nodeOrder.length > 1 &&
+    filterEval!.visibleNodeIds.size === 1 &&
+    filterEval!.visibleNodeIds.has(scan!.originId);
+  const noVisibleTargets =
+    Boolean(scan && filterEval) &&
+    scan!.nodeOrder.length > 0 &&
+    (filterEval!.visibleNodeIds.size === 0 || onlyOriginVisible);
   const displayCustomized =
     nodeStyle !== 'icons' ||
     labelMode === 'radial' ||
+    clusterMode !== 'off' ||
     (clusteredView?.collapsedCount ?? 0) > 0 ||
     (mode === 'latency' && (latencyScale === 'linear' || useP95Cap));
 
@@ -976,11 +989,21 @@ export function App() {
                 onValueChange={(next) => setDisplayTab(next as 'view' | 'labels' | 'clusters')}
                 className="gap-3"
               >
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="view" className="text-xs">View</TabsTrigger>
-                  <TabsTrigger value="labels" className="text-xs">Labels</TabsTrigger>
-                  <TabsTrigger value="clusters" className="text-xs">Clusters</TabsTrigger>
-                </TabsList>
+                <div className="flex items-center gap-2">
+                  <TabsList className="grid flex-1 grid-cols-3">
+                    <TabsTrigger value="view" className="text-xs">View</TabsTrigger>
+                    <TabsTrigger value="labels" className="text-xs">Labels</TabsTrigger>
+                    <TabsTrigger value="clusters" className="text-xs">Clusters</TabsTrigger>
+                  </TabsList>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setDisplayOpen(false)}
+                    aria-label="Close display popover"
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
 
                 <TabsContent value="view" className="flex flex-col gap-3.5 text-xs">
                   <PopoverHeader>
@@ -1064,7 +1087,6 @@ export function App() {
                     eligibleCount={labelEligibleCount}
                     sideRailOpen={sideRailOpen}
                     onModeChange={handleSetLabelMode}
-                    onClose={() => setDisplayOpen(false)}
                   />
                 </TabsContent>
 
@@ -1083,7 +1105,6 @@ export function App() {
                     onToggleCluster={handleToggleCluster}
                     onExpandAll={handleExpandAllClusters}
                     onCollapseAll={handleCollapseAllClusters}
-                    onClose={() => setDisplayOpen(false)}
                   />
                 </TabsContent>
               </Tabs>
@@ -1108,7 +1129,7 @@ export function App() {
 
           <Popover open={enrichOpen} onOpenChange={setEnrichOpen}>
             <PopoverTrigger render={<Button variant="outline" size="sm" className="h-8" />}>
-              <SparklesIcon data-icon="inline-start" className="text-info" aria-hidden="true" />
+              <RadioIcon data-icon="inline-start" className="text-info" aria-hidden="true" />
               Enrich
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 max-w-[calc(100vw-2rem)] p-4">
@@ -1126,7 +1147,7 @@ export function App() {
           </Popover>
 
           <Popover open={exportOpen} onOpenChange={setExportOpen}>
-            <PopoverTrigger render={<Button variant="default" size="sm" className="h-8" />}>
+            <PopoverTrigger render={<Button variant="outline" size="sm" className="h-8" />}>
               <DownloadIcon data-icon="inline-start" aria-hidden="true" />
               Export
             </PopoverTrigger>
@@ -1222,11 +1243,54 @@ export function App() {
             onSwitchToLogScale={() => setLatencyScale('log')}
           />
 
+          {/* Floating Empty-Filter Recovery State */}
+          {noVisibleTargets && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="pointer-events-auto absolute top-1/2 left-1/2 z-20 flex w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-xl border border-border bg-card/95 p-5 text-center shadow-2xl backdrop-blur-md"
+            >
+              <div className="flex size-10 items-center justify-center rounded-full border border-border bg-muted text-muted-foreground">
+                <FilterXIcon className="size-5" aria-hidden="true" />
+              </div>
+              <div className="flex flex-col gap-1">
+                <p className="text-sm font-semibold text-foreground">
+                  {onlyOriginVisible
+                    ? `All ${scan.nodeOrder.length - 1} hosts are hidden`
+                    : `All ${scan.nodeOrder.length} nodes are hidden`}
+                </p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Active filters excluded every host from the canvas. Switch non-matching nodes to
+                  Dim to keep full context, or reset filters.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {filters.mode === 'hide' && (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => setFilters((f) => ({ ...f, mode: 'dim' }))}
+                  >
+                    Switch to Dim
+                  </Button>
+                )}
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => setFilters(createDefaultFilters())}
+                >
+                  <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
+                  Reset filters
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Floating Scan, Label & Cluster Status Pills */}
           {(scanLabel || clusteredView.isActive || labelMode === 'radial') && (
             <div className="pointer-events-none absolute top-3 left-3 flex max-w-[calc(100%-1.5rem)] flex-wrap items-center gap-2">
               {scanLabel && (
-                <div className="flex max-w-full items-center gap-2 rounded-full border border-border bg-card/90 px-3 py-1.5 text-[11px] text-muted-foreground shadow-sm backdrop-blur-md">
+                <div className="flex h-7 max-w-full items-center gap-2 rounded-full border border-border bg-card/90 px-3 text-[11px] leading-none text-muted-foreground shadow-sm backdrop-blur-md">
                   <span className="size-1.5 shrink-0 rounded-full bg-success" />
                   <span className="truncate font-medium text-foreground">{scanLabel}</span>
                   <span aria-hidden="true">·</span>
@@ -1236,12 +1300,15 @@ export function App() {
                 </div>
               )}
               {labelMode === 'radial' && labelEligibleCount > 0 && (
-                <Badge variant="info" className="bg-card/90 px-3 py-1 text-[11px] shadow-sm backdrop-blur-md tabular-nums">
-                  Radial fan · {labelEligibleCount}/{labelEligibleCount} angled
-                </Badge>
+                <div className="flex h-7 items-center gap-1.5 rounded-full border border-info-border bg-card/90 px-3 text-[11px] leading-none font-medium text-info shadow-sm backdrop-blur-md tabular-nums">
+                  <span className="size-1.5 shrink-0 rounded-full bg-info" />
+                  <span>
+                    Radial fan · {labelEligibleCount}/{labelEligibleCount} angled
+                  </span>
+                </div>
               )}
               {clusteredView.isActive && clusteredView.clusters.length > 0 && (
-                <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-cluster-border bg-card/90 px-3 py-1 text-[11px] text-cluster shadow-sm backdrop-blur-md">
+                <div className="pointer-events-auto flex h-7 items-center gap-2 rounded-full border border-cluster-border bg-card/90 pr-1 pl-3 text-[11px] leading-none text-cluster shadow-sm backdrop-blur-md">
                   <span className="tabular-nums">
                     {clusteredView.collapsedCount > 0
                       ? `${clusteredView.collapsedCount} pill${clusteredView.collapsedCount === 1 ? '' : 's'} collapsed`

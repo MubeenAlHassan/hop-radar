@@ -77,6 +77,8 @@ export interface RadarCanvasProps {
   clusterEdgeIds?: Set<string>;
   labelMode?: LabelMode;
   quietRadarLabels?: boolean;
+  /** Non-interactive background preview mode (omits legend, tooltips, banner, and focus stops). */
+  preview?: boolean;
   hoveredNodeId?: string | null;
   onHoverNodeChange?: (nodeId: string | null) => void;
   onSelectNode: (nodeId: string | null) => void;
@@ -167,6 +169,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
       clusterEdgeIds,
       labelMode = 'inline',
       quietRadarLabels = false,
+      preview = false,
       hoveredNodeId,
       onHoverNodeChange,
       onSelectNode,
@@ -355,6 +358,12 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
       didFitScanRef.current = fitIdentity;
       fitToBounds();
     }, [fitIdentity, fitToBounds]);
+
+    // Keep background preview centered when viewport resizes
+    useEffect(() => {
+      if (!preview) return;
+      fitToBounds();
+    }, [preview, containerSize.width, containerSize.height, fitToBounds]);
 
     // Frame radial fan labels once when user explicitly switches mode
     useEffect(() => {
@@ -607,7 +616,8 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
         style={{ backgroundColor: palette.background }}
       >
         {/* Linear inner-band clustering banner */}
-        {layout.mode === 'latency' &&
+        {!preview &&
+          layout.mode === 'latency' &&
           layout.latencyScale === 'linear' &&
           layout.linearClusterCount >= 3 && (
             <div className="pointer-events-auto absolute top-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-warning-border bg-card/95 px-4 py-1.5 text-xs text-warning shadow-lg backdrop-blur-md">
@@ -630,31 +640,40 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
 
         <svg
           ref={svgRef}
-          className="h-full w-full cursor-grab active:cursor-grabbing focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          className={cn(
+            'h-full w-full outline-none outline-0 focus:outline-none focus-visible:outline-none focus-visible:ring-0',
+            !preview && 'cursor-grab active:cursor-grabbing',
+          )}
+          style={{ outline: 'none' }}
           fontFamily={SYSTEM_FONT_FAMILY}
-          tabIndex={0}
-          onClick={() => onSelectNode(null)}
-          onKeyDown={(e) => {
-            if (e.target !== svgRef.current) return;
-            const step = e.shiftKey ? 120 : 48;
-            let dx = 0;
-            let dy = 0;
-            if (e.key === 'ArrowLeft') dx = step;
-            else if (e.key === 'ArrowRight') dx = -step;
-            else if (e.key === 'ArrowUp') dy = step;
-            else if (e.key === 'ArrowDown') dy = -step;
-            else return;
-            e.preventDefault();
-            const svgEl = svgRef.current;
-            const behavior = zoomBehaviorRef.current;
-            if (!svgEl || !behavior) return;
-            const { x, y, k } = transformRef.current;
-            const t = zoomIdentity.translate(x + dx, y + dy).scale(k);
-            select(svgEl).call(behavior.transform, t);
-            applyTransformDirectly(x + dx, y + dy, k);
-          }}
-          role="region"
-          aria-label="HopRadar network topology canvas"
+          tabIndex={preview ? -1 : 0}
+          aria-hidden={preview || undefined}
+          onClick={preview ? undefined : () => onSelectNode(null)}
+          onKeyDown={
+            preview
+              ? undefined
+              : (e) => {
+                  if (e.target !== svgRef.current) return;
+                  const step = e.shiftKey ? 120 : 48;
+                  let dx = 0;
+                  let dy = 0;
+                  if (e.key === 'ArrowLeft') dx = step;
+                  else if (e.key === 'ArrowRight') dx = -step;
+                  else if (e.key === 'ArrowUp') dy = step;
+                  else if (e.key === 'ArrowDown') dy = -step;
+                  else return;
+                  e.preventDefault();
+                  const svgEl = svgRef.current;
+                  const behavior = zoomBehaviorRef.current;
+                  if (!svgEl || !behavior) return;
+                  const { x, y, k } = transformRef.current;
+                  const t = zoomIdentity.translate(x + dx, y + dy).scale(k);
+                  select(svgEl).call(behavior.transform, t);
+                  applyTransformDirectly(x + dx, y + dy, k);
+                }
+          }
+          role={preview ? undefined : 'region'}
+          aria-label={preview ? undefined : 'HopRadar network topology canvas'}
         >
           <defs>
             <marker
@@ -851,8 +870,8 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                   <g
                     key={id}
                     className="hr-node cursor-pointer"
-                    role="button"
-                    tabIndex={isDimmed ? -1 : 0}
+                    role={preview ? undefined : 'button'}
+                    tabIndex={preview || isDimmed ? -1 : 0}
                     aria-pressed={isSelected}
                     aria-label={`${node.displayLabel || node.ip || id}, ${getRoleLabel(node)}${deviceLabel}${node.hopCount !== null ? `, hop ${node.hopCount}` : ''}${node.rttMs !== null ? `, RTT ${formatRtt(node.rttMs)}` : ''}`}
                     opacity={isDimmed ? 0.2 : 1}
@@ -1172,8 +1191,8 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                     <text
                       key={`rad-${item.nodeId}`}
                       className="cursor-pointer focus-visible:outline-none"
-                      role="button"
-                      tabIndex={isDimmed ? -1 : 0}
+                      role={preview ? undefined : 'button'}
+                      tabIndex={preview || isDimmed ? -1 : 0}
                       aria-label={item.activeText}
                       x={item.lx}
                       y={item.ly + 3.4}
@@ -1240,8 +1259,8 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                       <g
                         key={id}
                         className="hr-node cursor-pointer"
-                        role="button"
-                        tabIndex={0}
+                        role={preview ? undefined : 'button'}
+                        tabIndex={preview ? -1 : 0}
                         aria-expanded={false}
                         aria-label={`Expand cluster ${meta.label} containing ${meta.memberCount} hosts on ${meta.ringLabel}${meta.hasLoop ? ', contains routing loop' : ''}`}
                         opacity={isDimmed ? 0.25 : 1}
@@ -1323,8 +1342,8 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
                     <g
                       key={`exp-${ep.clusterId}`}
                       className="hr-node cursor-pointer"
-                      role="button"
-                      tabIndex={0}
+                      role={preview ? undefined : 'button'}
+                      tabIndex={preview ? -1 : 0}
                       aria-expanded={true}
                       aria-label={`Collapse cluster ${ep.label}`}
                       onMouseEnter={(e) => {
@@ -1388,6 +1407,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
         </svg>
 
         {/* Compact Legend overlay (clears floating zoom bar on narrow screens) */}
+        {!preview && (
         <div className="pointer-events-none absolute right-3 bottom-14 left-3 z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-border bg-card/90 px-3 py-2 text-[11px] text-muted-foreground shadow-lg backdrop-blur-md sm:right-auto sm:bottom-3 sm:max-w-[calc(100%-12rem)]">
           <span className="flex items-center gap-1.5">
             <span className="size-2.5 rounded-full" style={{ backgroundColor: palette.tiers.fast }} />
@@ -1458,9 +1478,10 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
             </span>
           )}
         </div>
+        )}
 
         {/* Hover Tooltip (clamped horizontally & vertically) */}
-        {tooltip && tooltip.kind === 'cluster' && (() => {
+        {!preview && tooltip && tooltip.kind === 'cluster' && (() => {
           const meta = tooltip.meta;
           const cw = containerSize.width;
           const ch = containerSize.height;
@@ -1564,7 +1585,7 @@ export const RadarCanvas = forwardRef<RadarCanvasHandle, RadarCanvasProps>(
             </div>
           );
         })()}
-        {tooltip && tooltip.kind === 'node' && (() => {
+        {!preview && tooltip && tooltip.kind === 'node' && (() => {
           const info = deviceInfoById.get(tooltip.node.id);
           const category = info?.category ?? 'unknown';
           const meta = getDeviceIconMeta(category);

@@ -28,7 +28,7 @@ export interface ClusterPopoverProps {
   onToggleCluster: (clusterId: string) => void;
   onExpandAll: () => void;
   onCollapseAll: () => void;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 export function ClusterPopover({
@@ -72,9 +72,11 @@ export function ClusterPopover({
                 : 'Off by default — choose Auto or On to cluster leaves'}
           </PopoverDescription>
         </PopoverHeader>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close cluster panel">
-          <XIcon />
-        </Button>
+        {onClose && (
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close cluster panel">
+            <XIcon />
+          </Button>
+        )}
       </div>
 
       <FieldGroup className="gap-3">

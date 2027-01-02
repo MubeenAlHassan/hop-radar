@@ -12,7 +12,7 @@ export interface LabelPopoverProps {
   eligibleCount: number;
   sideRailOpen?: boolean;
   onModeChange: (mode: LabelMode) => void;
-  onClose: () => void;
+  onClose?: () => void;
 }
 
 export function LabelPopover({
@@ -48,9 +48,11 @@ export function LabelPopover({
             {summaryText}
           </PopoverDescription>
         </PopoverHeader>
-        <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close label panel">
-          <XIcon />
-        </Button>
+        {onClose && (
+          <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close label panel">
+            <XIcon />
+          </Button>
+        )}
       </div>
 
       <Field className="gap-1.5">
@@ -74,24 +76,11 @@ export function LabelPopover({
 
       <Separator />
 
-      <div className="flex flex-col gap-1.5 text-[11px] text-muted-foreground">
-        <div className="flex items-center justify-between">
-          <span>Inline halos (default)</span>
-          <span className="mono text-foreground">Standard</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Radial fan labels</span>
-          <span className="mono text-foreground">Angled</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Clean radar + Side Rail</span>
-          <span className="mono text-foreground">Rail toggle</span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Collapsible cluster pills</span>
-          <span className="mono text-foreground">Clusters</span>
-        </div>
-      </div>
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        {mode === 'radial'
+          ? 'Angles host labels outward along each ray for dense rings; hover or select a label to reveal its IP.'
+          : 'Places horizontal labels beside nodes with collision culling. Open the Rail to keep the canvas quiet.'}
+      </p>
     </div>
   );
 }
