@@ -248,6 +248,384 @@ function computeLabelOffset(
   return { labelX, labelY, labelAnchor };
 }
 
+interface Segment2D {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  sourceId: string;
+  targetId: string;
+}
+
+function pointInExpandedBox(px: number, py: number, box: Box2D, pad: number): boolean {
+  return (
+    px >= box.minX - pad &&
+    px <= box.maxX + pad &&
+    py >= box.minY - pad &&
+    py <= box.maxY + pad
+  );
+}
+
+/** Fast Liang-Barsky segment vs expanded AABB intersection test. */
+function segmentIntersectsBox(seg: Segment2D, box: Box2D, pad: number): boolean {
+  const minX = box.minX - pad;
+  const maxX = box.maxX + pad;
+  const minY = box.minY - pad;
+  const maxY = box.maxY + pad;
+
+  const segMinX = Math.min(seg.x1, seg.x2);
+  const segMaxX = Math.max(seg.x1, seg.x2);
+  const segMinY = Math.min(seg.y1, seg.y2);
+  const segMaxY = Math.max(seg.y1, seg.y2);
+  if (segMaxX < minX || segMinX > maxX || segMaxY < minY || segMinY > maxY) {
+    return false;
+  }
+
+  const dx = seg.x2 - seg.x1;
+  const dy = seg.y2 - seg.y1;
+  let t0 = 0;
+  let t1 = 1;
+
+  const p = [-dx, dx, -dy, dy];
+  const q = [seg.x1 - minX, maxX - seg.x1, seg.y1 - minY, maxY - seg.y1];
+
+  for (let i = 0; i < 4; i++) {
+    if (p[i] === 0) {
+      if (q[i] < 0) return false;
+    } else {
+      const t = q[i] / p[i];
+      if (p[i] < 0) {
+        if (t > t1) return false;
+        if (t > t0) t0 = t;
+      } else {
+        if (t < t0) return false;
+        if (t < t1) t1 = t;
+      }
+    }
+  }
+  return t0 <= t1;
+}
+
+function circleIntersectsBox(cx: number, cy: number, r: number, box: Box2D): boolean {
+  const closestX = Math.max(box.minX, Math.min(cx, box.maxX));
+  const closestY = Math.max(box.minY, Math.min(cy, box.maxY));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy <= r * r;
+}
+
+function computeLabelBox(
+  labelX: number,
+  labelY: number,
+  labelAnchor: 'start' | 'middle' | 'end',
+  textWidth: number,
+  padX = 3,
+  padY = 2,
+): Box2D {
+  const textHeight = 13;
+  const minX =
+    labelAnchor === 'middle'
+      ? labelX - textWidth / 2
+      : labelAnchor === 'end'
+        ? labelX - textWidth
+        : labelX;
+  return {
+    minX: minX - padX,
+    maxX: minX + textWidth + padX,
+    minY: labelY - textHeight * 0.85 - padY,
+    maxY: labelY + textHeight * 0.35 + padY,
+  };
+}
+
+function estimateLabelWidth(text: string): number {
+  // Generous width estimate for 10.5px sans (incl. 600 weight + 3px halo stroke)
+  return Math.min(text.length, 28) * 6.7;
+}
+
+function overlapArea(a: Box2D, b: Box2D): number {
+  const ox = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+  const oy = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+  return ox > 0 && oy > 0 ? ox * oy : 0;
+}
+
+function tessellateEdgePaths(paths: EdgePath[], steps = 6): Segment2D[] {
+  const segs: Segment2D[] = [];
+  for (const ep of paths) {
+    let prevX = ep.startX;
+    let prevY = ep.startY;
+    for (let i = 1; i <= steps; i++) {
+      const pt = quadPoint(ep.startX, ep.startY, ep.ctrlX, ep.ctrlY, ep.arrowTipX, ep.arrowTipY, i / steps);
+      segs.push({
+        x1: prevX,
+        y1: prevY,
+        x2: pt.x,
+        y2: pt.y,
+        sourceId: ep.sourceId,
+        targetId: ep.targetId,
+      });
+      prevX = pt.x;
+      prevY = pt.y;
+    }
+  }
+  return segs;
+}
+
+interface PlacedLabelEntry {
+  id: string;
+  box: Box2D;
+  score: number;
+}
+
+/**
+ * Intelligent multi-ring, curve-aware inline label solver:
+ * - Uses actual rendered quadratic Bézier edge paths (from computeEdgePaths)
+ * - Keeps every label 100% horizontal and upright (no head-tilting rotation)
+ * - Prefers ±90° perpendicular to connecting edges close to each node
+ * - Progressively expands outward when dense regions collide (labels, nodes, edges, ring pills)
+ * - Runs a second relaxation pass for any node that still had a conflict
+ */
+function refinePerpendicularLabels(
+  scan: Scan,
+  positions: Record<string, NodePosition>,
+  rings: RingSpec[],
+  originClearance: number,
+): void {
+  // Build real rendered Bézier paths so collision checks match what SVG draws
+  const edgePaths = computeEdgePaths(scan, {
+    mode: 'hop',
+    latencyScale: 'log',
+    p95CapActive: false,
+    p95Value: null,
+    linearDomainMax: 10,
+    rMin: LOOPBACK_ORBIT_R,
+    originClearance,
+    outerRadius: 150,
+    rings,
+    positions,
+    bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0, width: 0, height: 0 },
+    linearClusterCount: 0,
+    hasHop1LocalSubtitle: false,
+    leafRadius: 7,
+    maxHopCount: 0,
+    maxRttMs: 0,
+    outerRingCount: 0,
+    expandedPills: [],
+  });
+
+  const isLargeGraph = scan.nodeOrder.length > 80;
+  const segments = tessellateEdgePaths(edgePaths, isLargeGraph ? 3 : 6);
+  const incidentByNode = new Map<string, Segment2D[]>();
+  const incidentEdgeDirByNode = new Map<string, { x: number; y: number }>();
+
+  for (const seg of segments) {
+    let srcList = incidentByNode.get(seg.sourceId);
+    if (!srcList) {
+      srcList = [];
+      incidentByNode.set(seg.sourceId, srcList);
+    }
+    srcList.push(seg);
+    let dstList = incidentByNode.get(seg.targetId);
+    if (!dstList) {
+      dstList = [];
+      incidentByNode.set(seg.targetId, dstList);
+    }
+    dstList.push(seg);
+  }
+
+  // Average chord directions from full EdgePath curves for stable perpendicular angles
+  for (const ep of edgePaths) {
+    const dx = ep.arrowTipX - ep.startX;
+    const dy = ep.arrowTipY - ep.startY;
+    const len = Math.hypot(dx, dy);
+    if (len < 0.01) continue;
+    const ux = dx / len;
+    const uy = dy / len;
+    for (const nodeId of [ep.sourceId, ep.targetId]) {
+      const cur = incidentEdgeDirByNode.get(nodeId) ?? { x: 0, y: 0 };
+      cur.x += ux;
+      cur.y += uy;
+      incidentEdgeDirByNode.set(nodeId, cur);
+    }
+  }
+
+  const ringBoxes: Box2D[] = rings.map((ring) => {
+    const lx = Math.cos(ring.labelAngleRad) * ring.radius;
+    const ly = Math.sin(ring.labelAngleRad) * ring.radius;
+    const text = ring.subtitle ? `${ring.label} · ${ring.subtitle}` : ring.label;
+    const pillW = Math.max(46, text.length * 6.6 + 16);
+    return {
+      minX: lx - pillW / 2,
+      maxX: lx + pillW / 2,
+      minY: ly - 10,
+      maxY: ly + 10,
+    };
+  });
+
+  const nodeCircles = scan.nodeOrder
+    .map((id) => positions[id])
+    .filter((p): p is NodePosition => Boolean(p && !(p.pillWidth && p.pillHeight)));
+
+  const placedById = new Map<string, PlacedLabelEntry>();
+
+  // Helper to evaluate candidates for one node against current placed labels
+  const solveNode = (id: string, ringsExtraPads: number[], includeOriginDownFirst: boolean) => {
+    const node = scan.nodes[id];
+    const pos = positions[id];
+    if (!node || !pos) return;
+
+    const labelText = node.displayLabel || node.ip || id;
+    const textWidth = estimateLabelWidth(labelText);
+    const incident = incidentByNode.get(id) ?? [];
+    const segsToCheck = isLargeGraph ? incident : segments;
+
+    let edgeAngle = pos.theta;
+    const edgeDir = incidentEdgeDirByNode.get(id);
+    if (edgeDir && Math.hypot(edgeDir.x, edgeDir.y) > 0.05) {
+      edgeAngle = Math.atan2(edgeDir.y, edgeDir.x);
+    }
+
+    // Build ordered direction set: ±90° perpendicular first, then diagonals, then full circle
+    const dirOffsets: Array<{ angle: number; bonus: number }> = [
+      { angle: edgeAngle + Math.PI / 2, bonus: -28 },
+      { angle: edgeAngle - Math.PI / 2, bonus: -28 },
+      { angle: edgeAngle + (Math.PI * 2) / 3, bonus: -10 },
+      { angle: edgeAngle - (Math.PI * 2) / 3, bonus: -10 },
+      { angle: edgeAngle + Math.PI / 3, bonus: -10 },
+      { angle: edgeAngle - Math.PI / 3, bonus: -10 },
+      { angle: Math.PI / 2, bonus: includeOriginDownFirst ? -40 : 0 }, // directly below
+      { angle: -Math.PI / 2, bonus: 0 }, // directly above
+      { angle: 0, bonus: 2 },
+      { angle: Math.PI, bonus: 2 },
+      { angle: Math.PI / 4, bonus: 4 },
+      { angle: -Math.PI / 4, bonus: 4 },
+      { angle: (3 * Math.PI) / 4, bonus: 4 },
+      { angle: (-3 * Math.PI) / 4, bonus: 4 },
+      { angle: pos.theta, bonus: 6 },
+      { angle: pos.theta + Math.PI, bonus: 12 },
+    ];
+
+    let bestScore = Infinity;
+    let bestLabelX = pos.labelX;
+    let bestLabelY = pos.labelY;
+    let bestAnchor: 'start' | 'middle' | 'end' = pos.labelAnchor;
+    let bestBox: Box2D = computeLabelBox(pos.labelX, pos.labelY, pos.labelAnchor, textWidth);
+
+    for (const extraPad of ringsExtraPads) {
+      // Early exit as soon as we find a completely collision-free slot on a closer ring!
+      if (bestScore < 100) break;
+
+      for (const dir of dirOffsets) {
+        const cos = Math.cos(dir.angle);
+        const sin = Math.sin(dir.angle);
+        const labelAnchor: 'start' | 'middle' | 'end' =
+          Math.abs(cos) < 0.32 ? 'middle' : cos > 0 ? 'start' : 'end';
+
+        const baseOffset = pos.outerR + 6 + extraPad;
+        const labelX = pos.x + cos * baseOffset;
+        const verticalOffset =
+          labelAnchor === 'middle'
+            ? sin < 0
+              ? -(pos.outerR + 8 + extraPad)
+              : pos.outerR + 14 + extraPad
+            : sin * baseOffset + 3.5;
+        const labelY = pos.y + verticalOffset;
+        const box = computeLabelBox(labelX, labelY, labelAnchor, textWidth);
+
+        let score = dir.bonus + extraPad * 2.2;
+        if (Math.cos(dir.angle - pos.theta) > 0.2) score -= 4;
+
+        // Hard penalty: overlapping any other placed label
+        for (const [otherId, entry] of placedById) {
+          if (otherId === id) continue;
+          const area = overlapArea(box, entry.box);
+          if (area > 0) {
+            score += 1200 + area * 0.5;
+          }
+        }
+
+        // Hard penalty: overlapping any node glyph circle
+        for (const other of nodeCircles) {
+          if (other === pos) continue;
+          if (circleIntersectsBox(other.x, other.y, other.outerR + 3, box)) {
+            score += 900;
+          }
+        }
+
+        // Strong penalty: crossing curved edge segments (especially incident ones)
+        for (const seg of segsToCheck) {
+          const isIncident = seg.sourceId === id || seg.targetId === id;
+          const pad = isIncident ? 3.5 : 2;
+          if (
+            segmentIntersectsBox(seg, box, pad) ||
+            (isIncident && pointInExpandedBox(seg.x1, seg.y1, box, 0))
+          ) {
+            score += isIncident ? 500 : 360;
+          }
+        }
+
+        // Penalty: overlapping ring label pills
+        for (const rb of ringBoxes) {
+          if (boxesOverlap(box, rb)) {
+            score += 220;
+          }
+        }
+
+        if (score < bestScore) {
+          bestScore = score;
+          bestLabelX = labelX;
+          bestLabelY = labelY;
+          bestAnchor = labelAnchor;
+          bestBox = box;
+        }
+      }
+    }
+
+    pos.labelX = bestLabelX;
+    pos.labelY = bestLabelY;
+    pos.labelAnchor = bestAnchor;
+    placedById.set(id, { id, box: bestBox, score: bestScore });
+  };
+
+  // Reserve Origin first (preferring centered below Origin, flipping above if blocked)
+  if (positions[scan.originId]) {
+    solveNode(scan.originId, [0, 10], true);
+  }
+
+  // Only refine nodes that render inline text (skip Origin, silent hops, pills, outer ring)
+  const targetIds = scan.nodeOrder
+    .filter((id) => {
+      const node = scan.nodes[id];
+      const pos = positions[id];
+      if (!node || !pos) return false;
+      if (node.isOrigin || node.roles.silentHop) return false;
+      if (pos.pillWidth && pos.pillHeight) return false;
+      if (pos.isOuterRing) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const pa = positions[a]?.labelPriority ?? 0;
+      const pb = positions[b]?.labelPriority ?? 0;
+      if (pb !== pa) return pb - pa;
+      return a.localeCompare(b);
+    });
+
+  const primaryRings = isLargeGraph ? [0, 14] : [0, 14, 28, 44];
+  for (const id of targetIds) {
+    solveNode(id, primaryRings, false);
+  }
+
+  // Second relaxation pass: give any conflicting label extra reach against the settled set
+  if (!isLargeGraph) {
+    const relaxedRings = [0, 12, 24, 38, 54, 72];
+    for (const id of targetIds) {
+      const entry = placedById.get(id);
+      if (entry && entry.score >= 220) {
+        solveNode(id, relaxedRings, false);
+      }
+    }
+  }
+}
+
 /**
  * Deterministic BFS spanning-tree angular sector allocation rooted at Origin.
  */
@@ -398,8 +776,9 @@ function assignLoopbackPositions(
         ? diagonalSlots[i]
         : normalizeAngle(Math.PI / 4 + (TWO_PI * i) / sorted.length);
     const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle);
-    const x = Math.cos(theta) * LOOPBACK_ORBIT_R;
-    const y = Math.sin(theta) * LOOPBACK_ORBIT_R;
+    const orbitR = nodeStyle === 'icons' ? 38 : LOOPBACK_ORBIT_R;
+    const x = Math.cos(theta) * orbitR;
+    const y = Math.sin(theta) * orbitR;
     const lbl = computeLabelOffset(x, y, theta, outerR, true, false);
     positions[node.id] = {
       id: node.id,
@@ -407,7 +786,7 @@ function assignLoopbackPositions(
       y,
       r,
       outerR,
-      ringRadius: LOOPBACK_ORBIT_R,
+      ringRadius: orbitR,
       theta,
       isOuterRing: false,
       isLoopback: true,
@@ -1046,6 +1425,7 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     }
 
     const originClearance = Math.max(MIN_ORIGIN_CLEARANCE, Math.min(firstRingRadius * 0.55, 64));
+    refinePerpendicularLabels(scan, positions, rings, originClearance);
     const expandedPills = computeExpandedPillPositions(expandedPillInputs, positions, rings);
 
     return {
@@ -1414,6 +1794,7 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     placeOuterRingNodes(noRttNodes, outerRadius, totalNonOrigin, positions, nodeStyle, pillSizes);
   }
 
+  refinePerpendicularLabels(scan, positions, rings, LATENCY_R_MIN);
   const expandedPills = computeExpandedPillPositions(expandedPillInputs, positions, rings);
 
   return {

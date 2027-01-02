@@ -211,4 +211,86 @@ describe('layout engine pure math', () => {
     const log = computeLayout(scan, { mode: 'latency', latencyScale: 'log' });
     expect(log.linearClusterCount).toBe(0);
   });
+
+  it('keeps loopback nodes clear of Origin in icons mode and avoids inline label overlaps on dense chains', () => {
+    const nodes = [
+      makeNode({ id: 'origin', isOrigin: true, displayLabel: 'Origin' }),
+      makeNode({ id: 'lb1', ip: '192.0.2.101', hopCount: 0, rttMs: 0.2 }),
+      makeNode({ id: 'lb2', ip: '192.0.2.102', hopCount: 0, rttMs: 0.3 }),
+      makeNode({ id: 'lb3', ip: '192.0.2.103', hopCount: 0, rttMs: 0.4 }),
+      makeNode({ id: 'lb4', ip: '192.0.2.104', hopCount: 0, rttMs: 0.5 }),
+      makeNode({
+        id: 'gw',
+        ip: '192.0.2.1',
+        hopCount: 1,
+        rttMs: 1.0,
+        roles: { targetHost: true, transitRouter: true, silentHop: false },
+      }),
+      makeNode({
+        id: 'r2',
+        ip: '198.51.100.1',
+        displayLabel: 'isp-core-gateway.example.net',
+        hopCount: 2,
+        rttMs: 12.0,
+        roles: { targetHost: false, transitRouter: true, silentHop: false },
+      }),
+      makeNode({
+        id: 'r3',
+        ip: '198.51.100.2',
+        hopCount: 3,
+        rttMs: 25.0,
+        roles: { targetHost: false, transitRouter: true, silentHop: false },
+      }),
+      makeNode({
+        id: 'leaf',
+        ip: '203.0.113.10',
+        displayLabel: 'api.example.net',
+        hopCount: 4,
+        rttMs: 42.0,
+      }),
+    ];
+    const edges = [
+      makeEdge('origin', 'gw'),
+      makeEdge('gw', 'r2'),
+      makeEdge('r2', 'r3'),
+      makeEdge('r3', 'leaf'),
+    ];
+    const scan = makeScan(nodes, edges, []);
+
+    for (const mode of ['hop', 'latency'] as const) {
+      const layout = computeLayout(scan, { mode, latencyScale: 'log', nodeStyle: 'icons' });
+      assertFiniteCoords(layout.positions);
+
+      // All 4 loopback nodes must clear Origin's visual radius in icons mode
+      const origin = layout.positions['origin'];
+      for (const lbId of ['lb1', 'lb2', 'lb3', 'lb4']) {
+        const lb = layout.positions[lbId];
+        expect(Math.hypot(lb.x - origin.x, lb.y - origin.y)).toBeGreaterThanOrEqual(
+          origin.outerR + lb.outerR + 4,
+        );
+      }
+
+      // Check zero pairwise overlap across all inline label AABBs
+      const boxes = scan.nodeOrder.map((id) => {
+        const n = scan.nodes[id]!;
+        const p = layout.positions[id]!;
+        const text = n.displayLabel || n.ip || id;
+        const w = Math.min(text.length, 28) * 6.0;
+        const minX =
+          p.labelAnchor === 'middle' ? p.labelX - w / 2 : p.labelAnchor === 'end' ? p.labelX - w : p.labelX;
+        return { id, minX, maxX: minX + w, minY: p.labelY - 9, maxY: p.labelY + 3 };
+      });
+      const overlaps: Array<[string, string]> = [];
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const a = boxes[i];
+          const b = boxes[j];
+          if (!(a.maxX < b.minX || a.minX > b.maxX || a.maxY < b.minY || a.minY > b.maxY)) {
+            overlaps.push([a.id, b.id]);
+          }
+        }
+      }
+      expect(overlaps, `${mode}/icons inline label overlaps`).toEqual([]);
+    }
+  });
 });
