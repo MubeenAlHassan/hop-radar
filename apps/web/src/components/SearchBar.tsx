@@ -1,14 +1,25 @@
 import { forwardRef, useEffect, useRef, useState } from 'react';
-import { Search, X } from 'lucide-react';
-import type { SearchMatch } from '../lib/filters.ts';
-import { useClickOutside } from '../lib/useClickOutside.ts';
-import { cn } from '../lib/utils.ts';
-import { Badge } from './ui/badge.tsx';
+import { SearchIcon, XIcon } from 'lucide-react';
+import type { SearchMatch } from '@/lib/filters';
+import { useClickOutside } from '@/lib/useClickOutside';
+import { cn } from '@/lib/utils';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Empty, EmptyDescription } from '@/components/ui/empty';
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group';
+import { Kbd } from '@/components/ui/kbd';
 
 export interface SearchBarProps {
   query: string;
   onQueryChange: (q: string) => void;
   matches: SearchMatch[];
+  collapsedClusterMemberIds?: Set<string>;
   dropdownOpen: boolean;
   onDropdownOpenChange: (open: boolean) => void;
   onSelectMatch: (match: SearchMatch) => void;
@@ -16,12 +27,15 @@ export interface SearchBarProps {
   onResetFilters: () => void;
 }
 
+const LISTBOX_ID = 'hr-search-results';
+
 export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
   function SearchBar(
     {
       query,
       onQueryChange,
       matches,
+      collapsedClusterMemberIds,
       dropdownOpen,
       onDropdownOpenChange,
       onSelectMatch,
@@ -39,32 +53,44 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
       setActiveIdx(0);
     }, [query, matches.length]);
 
+    const visibleMatches = matches.slice(0, 25);
+    const showDropdown = dropdownOpen && query.trim().length > 0;
+    const hasHiddenMatches = matches.some((m) => m.isHidden);
+    const activeMatch = showDropdown ? visibleMatches[activeIdx] : undefined;
+
     const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === 'ArrowDown') {
         e.preventDefault();
         onDropdownOpenChange(true);
-        setActiveIdx((i) => Math.min(i + 1, Math.max(matches.length - 1, 0)));
+        setActiveIdx((i) => Math.min(i + 1, Math.max(visibleMatches.length - 1, 0)));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setActiveIdx((i) => Math.max(i - 1, 0));
       } else if (e.key === 'Enter') {
-        if (matches[activeIdx]) {
+        if (visibleMatches[activeIdx]) {
           e.preventDefault();
-          onSelectMatch(matches[activeIdx]);
+          onSelectMatch(visibleMatches[activeIdx]);
         }
       }
     };
 
-    const showDropdown = dropdownOpen && query.trim().length > 0;
-    const hasHiddenMatches = matches.some((m) => m.isHidden);
-
     return (
       <div ref={containerRef} className="relative w-52 sm:w-64">
-        <div className="flex h-8 items-center rounded-md border border-input bg-background px-2.5 transition-colors focus-within:ring-1 focus-within:ring-ring">
-          <Search className="mr-2 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-          <input
+        <InputGroup className="bg-background">
+          <InputGroupAddon align="inline-start">
+            <SearchIcon aria-hidden="true" />
+          </InputGroupAddon>
+          <InputGroupInput
             ref={ref}
             type="text"
+            name="node-search"
+            autoComplete="off"
+            spellCheck={false}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showDropdown}
+            aria-controls={LISTBOX_ID}
+            aria-activedescendant={activeMatch ? `${LISTBOX_ID}-opt-${activeIdx}` : undefined}
             value={query}
             onChange={(e) => {
               onQueryChange(e.target.value);
@@ -75,65 +101,67 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
             }}
             onKeyDown={handleKeyDown}
             placeholder="Search IP, port, OS…"
-            className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
+            className="text-xs"
             aria-label="Search topology nodes"
           />
-          {query ? (
-            <button
-              type="button"
-              onClick={() => {
-                onQueryChange('');
-                onDropdownOpenChange(false);
-              }}
-              className="ml-1 rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
-              aria-label="Clear search"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          ) : (
-            <kbd className="pointer-events-none ml-1.5 hidden h-5 select-none items-center rounded border border-border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground sm:inline-flex">
-              /
-            </kbd>
-          )}
-        </div>
+          <InputGroupAddon align="inline-end">
+            {query ? (
+              <InputGroupButton
+                size="icon-xs"
+                onClick={() => {
+                  onQueryChange('');
+                  onDropdownOpenChange(false);
+                }}
+                aria-label="Clear search"
+              >
+                <XIcon aria-hidden="true" />
+              </InputGroupButton>
+            ) : (
+              <Kbd className="hidden sm:inline-flex">/</Kbd>
+            )}
+          </InputGroupAddon>
+        </InputGroup>
 
         {showDropdown && (
-          <div className="animate-hr-popover absolute right-0 left-0 z-40 mt-1.5 max-h-72 overflow-y-auto rounded-lg border border-border bg-popover p-1 shadow-xl">
-            {matches.length === 0 ? (
-              <div className="px-3 py-4 text-center text-xs text-muted-foreground">
-                No matching nodes found.
-              </div>
+          <div
+            id={LISTBOX_ID}
+            role="listbox"
+            className="absolute right-0 left-0 z-40 mt-2 max-h-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-popover p-1.5 shadow-2xl"
+          >
+            {visibleMatches.length === 0 ? (
+              <Empty className="py-4">
+                <EmptyDescription className="text-xs">
+                  No matching nodes found.
+                </EmptyDescription>
+              </Empty>
             ) : (
-              <>
+              <div className="flex flex-col gap-0.5">
                 {hasHiddenMatches && (
-                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-amber-500/25 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
-                    <span>Some matches are hidden</span>
+                  <Alert variant="warning" className="mb-1 flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
+                    <AlertDescription className="text-[11px]">
+                      Some matches are hidden
+                    </AlertDescription>
                     <div className="flex gap-1">
-                      <button
-                        type="button"
-                        onClick={onSwitchToDim}
-                        className="rounded bg-amber-500/20 px-1.5 py-0.5 font-medium text-amber-100 hover:bg-amber-500/30 cursor-pointer"
-                      >
+                      <Button variant="outline" size="xs" onClick={onSwitchToDim}>
                         Dim
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onResetFilters}
-                        className="rounded bg-secondary px-1.5 py-0.5 font-medium text-foreground hover:bg-secondary/80 cursor-pointer"
-                      >
+                      </Button>
+                      <Button variant="secondary" size="xs" onClick={onResetFilters}>
                         Reset
-                      </button>
+                      </Button>
                     </div>
-                  </div>
+                  </Alert>
                 )}
-                {matches.slice(0, 25).map((m, idx) => (
+                {visibleMatches.map((m, idx) => (
                   <button
                     key={m.nodeId}
+                    id={`${LISTBOX_ID}-opt-${idx}`}
                     type="button"
+                    role="option"
+                    aria-selected={idx === activeIdx}
                     onMouseEnter={() => setActiveIdx(idx)}
                     onClick={() => onSelectMatch(m)}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition-colors cursor-pointer',
+                      'flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
                       idx === activeIdx
                         ? 'bg-accent text-accent-foreground'
                         : 'text-foreground/90 hover:bg-accent/60',
@@ -142,24 +170,23 @@ export const SearchBar = forwardRef<HTMLInputElement, SearchBarProps>(
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 truncate font-medium">
                         <span className="truncate">{m.label}</span>
-                        {m.isHidden && (
-                          <Badge variant="warning" className="px-1.5 py-0 text-[9px]">
-                            hidden
-                          </Badge>
+                        {m.isHidden && <Badge variant="warning">hidden</Badge>}
+                        {!m.isHidden && collapsedClusterMemberIds?.has(m.nodeId) && (
+                          <Badge variant="cluster">in pill</Badge>
                         )}
                       </div>
                       {m.ip && m.ip !== m.label && (
-                        <div className="mono truncate text-[10px] text-muted-foreground">
+                        <div translate="no" className="mono truncate text-[11px] text-muted-foreground">
                           {m.ip}
                         </div>
                       )}
                     </div>
-                    <Badge variant="muted" className="shrink-0 px-1.5 py-0 text-[9px] uppercase">
+                    <Badge variant="muted" className="shrink-0 uppercase">
                       {m.matchedField}
                     </Badge>
                   </button>
                 ))}
-              </>
+              </div>
             )}
           </div>
         )}

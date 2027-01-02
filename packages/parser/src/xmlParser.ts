@@ -162,6 +162,11 @@ function parsePorts(hostRec: XmlRecord): { ports: PortInfo[]; extraPorts: ExtraP
     const stateRec = asRecord(rec?.state);
     const serviceRec = asRecord(rec?.service);
     const tunnelRaw = getAttr(serviceRec, 'tunnel');
+    const cpes: string[] = [];
+    for (const cpeEntry of asArray(serviceRec?.cpe)) {
+      const cpe = getTextValue(cpeEntry);
+      if (cpe && !cpes.includes(cpe)) cpes.push(cpe);
+    }
     ports.push({
       protocol: rawProto,
       portId,
@@ -172,6 +177,9 @@ function parsePorts(hostRec: XmlRecord): { ports: PortInfo[]; extraPorts: ExtraP
       version: getAttr(serviceRec, 'version'),
       extrainfo: getAttr(serviceRec, 'extrainfo'),
       tunnel: tunnelRaw === 'ssl' ? 'ssl' : null,
+      deviceType: getAttr(serviceRec, 'devicetype'),
+      osType: getAttr(serviceRec, 'ostype'),
+      cpes,
     });
   }
 

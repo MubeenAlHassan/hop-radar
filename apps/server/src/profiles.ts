@@ -1,3 +1,4 @@
+import { canonicalizeIp } from '@hop-radar/parser';
 import { ApiError } from './errors.js';
 import { validateTargets, type AddressFamily } from './validateTargets.js';
 
@@ -10,10 +11,17 @@ export type ProfileId =
 
 export type ScanTiming = 'T3' | 'T4';
 
+export const UPSTREAM_PROBE_TARGETS_IPV4 = ['1.1.1.1', '8.8.8.8'] as const;
+export const UPSTREAM_PROBE_TARGETS_IPV6 = [
+  '2606:4700:4700::1111',
+  '2001:4860:4860::8888',
+] as const;
+
 export interface ProfileDefinition {
   readonly id: ProfileId;
   readonly requiresRaw: boolean;
   readonly supportsSkipDiscovery: boolean;
+  readonly supportsUpstream: boolean;
   readonly flags: readonly string[];
 }
 
@@ -22,30 +30,35 @@ export const PROFILES: Readonly<Record<ProfileId, ProfileDefinition>> = {
     id: 'ping-trace',
     requiresRaw: true,
     supportsSkipDiscovery: false,
+    supportsUpstream: true,
     flags: ['-sn', '--traceroute'],
   },
   'service-trace': {
     id: 'service-trace',
     requiresRaw: true,
     supportsSkipDiscovery: true,
+    supportsUpstream: true,
     flags: ['-sS', '-sV', '--top-ports', '100', '--traceroute'],
   },
   'os-trace': {
     id: 'os-trace',
     requiresRaw: true,
     supportsSkipDiscovery: true,
+    supportsUpstream: true,
     flags: ['-sS', '-sV', '-O', '--top-ports', '100', '--traceroute'],
   },
   'unpriv-discovery': {
     id: 'unpriv-discovery',
     requiresRaw: false,
     supportsSkipDiscovery: false,
+    supportsUpstream: false,
     flags: ['-sn'],
   },
   'unpriv-service': {
     id: 'unpriv-service',
     requiresRaw: false,
     supportsSkipDiscovery: true,
+    supportsUpstream: false,
     flags: ['-sT', '-sV', '--top-ports', '100'],
   },
 };
@@ -55,6 +68,7 @@ const ALLOWED_REQUEST_KEYS = new Set([
   'targets',
   'noDns',
   'skipDiscovery',
+  'includeUpstream',
   'timing',
   'ipv6',
 ]);
@@ -67,6 +81,7 @@ export interface ValidatedScanRequest {
   expandedCount: number;
   noDns: boolean;
   skipDiscovery: boolean;
+  includeUpstream: boolean;
   timing: ScanTiming;
   ipv6: boolean;
 }
@@ -98,6 +113,9 @@ export function parseScanRequest(body: unknown): ValidatedScanRequest {
   if (record.skipDiscovery !== undefined && typeof record.skipDiscovery !== 'boolean') {
     throw new ApiError(400, 'INVALID_REQUEST', 'skipDiscovery must be a boolean.');
   }
+  if (record.includeUpstream !== undefined && typeof record.includeUpstream !== 'boolean') {
+    throw new ApiError(400, 'INVALID_REQUEST', 'includeUpstream must be a boolean.');
+  }
   if (record.ipv6 !== undefined && typeof record.ipv6 !== 'boolean') {
     throw new ApiError(400, 'INVALID_REQUEST', 'ipv6 must be a boolean.');
   }
@@ -114,6 +132,15 @@ export function parseScanRequest(body: unknown): ValidatedScanRequest {
     );
   }
 
+  const includeUpstream = record.includeUpstream ?? false;
+  if (includeUpstream && !profile.supportsUpstream) {
+    throw new ApiError(
+      400,
+      'UNSUPPORTED_OPTION',
+      `includeUpstream is only supported with --traceroute profiles, not "${profile.id}".`,
+    );
+  }
+
   const targetsResult = validateTargets(record.targets, record.ipv6);
   if (!targetsResult.ok) {
     throw new ApiError(400, targetsResult.code, targetsResult.message, targetsResult.details);
@@ -127,9 +154,29 @@ export function parseScanRequest(body: unknown): ValidatedScanRequest {
     expandedCount: targetsResult.expandedCount,
     noDns: record.noDns ?? false,
     skipDiscovery,
+    includeUpstream,
     timing: record.timing ?? 'T3',
     ipv6: targetsResult.family === 'ipv6',
   };
+}
+
+export function resolveFinalTargets(request: ValidatedScanRequest): string[] {
+  const finalTargets = [...request.targets];
+  if (request.includeUpstream && request.profile.supportsUpstream) {
+    const existing = new Set(
+      finalTargets.map((t) => canonicalizeIp(t)?.ip ?? t.toLowerCase()),
+    );
+    const probes =
+      request.family === 'ipv6' ? UPSTREAM_PROBE_TARGETS_IPV6 : UPSTREAM_PROBE_TARGETS_IPV4;
+    for (const probe of probes) {
+      const key = canonicalizeIp(probe)?.ip ?? probe.toLowerCase();
+      if (!existing.has(key)) {
+        existing.add(key);
+        finalTargets.push(probe);
+      }
+    }
+  }
+  return finalTargets;
 }
 
 export function buildNmapArgs(
@@ -160,7 +207,7 @@ export function buildNmapArgs(
   args.push(request.timing === 'T4' ? '-T4' : '-T3');
 
   args.push('-oX', '-');
-  args.push('--', ...request.targets);
+  args.push('--', ...resolveFinalTargets(request));
 
   return args;
 }

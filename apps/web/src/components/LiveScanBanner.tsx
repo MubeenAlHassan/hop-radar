@@ -1,8 +1,10 @@
-import { CheckCircle2, Download, Loader2, X, XCircle } from 'lucide-react';
-import { getScanXmlUrl, type LiveScanInfo } from '../lib/api.ts';
-import { formatElapsed } from '../lib/format.ts';
-import { cn } from '../lib/utils.ts';
-import { Button, buttonVariants } from './ui/button.tsx';
+import { CircleCheckIcon, CircleXIcon, DownloadIcon, XIcon } from 'lucide-react';
+import { getScanXmlUrl, type LiveScanInfo } from '@/lib/api';
+import { formatElapsed } from '@/lib/format';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import { Spinner } from '@/components/ui/spinner';
 
 export interface LiveScanBannerProps {
   liveScan: LiveScanInfo;
@@ -26,11 +28,11 @@ export function LiveScanBanner({
   const isFailed = liveScan.status === 'failed';
 
   const toneClass = isRunning
-    ? 'border-sky-500/30 bg-sky-950/50 text-sky-100'
+    ? 'border-info-border bg-info-muted text-info'
     : isCompleted
-      ? 'border-emerald-500/30 bg-emerald-950/50 text-emerald-100'
+      ? 'border-success-border bg-success-muted text-success'
       : isFailed
-        ? 'border-rose-500/30 bg-rose-950/50 text-rose-100'
+        ? 'border-destructive/35 bg-destructive/10 text-destructive'
         : 'border-border bg-card text-foreground';
 
   const pct =
@@ -40,18 +42,20 @@ export function LiveScanBanner({
 
   return (
     <div
+      role="status"
+      aria-live="polite"
       className={cn(
-        'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-1.5 text-xs',
+        'flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs',
         toneClass,
       )}
     >
       <div className="flex min-w-0 flex-1 items-center gap-2.5">
         {isRunning ? (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+          <Spinner className="size-3.5 shrink-0" aria-hidden="true" />
         ) : isCompleted ? (
-          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          <CircleCheckIcon className="size-3.5 shrink-0" aria-hidden="true" />
         ) : isFailed ? (
-          <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          <CircleXIcon className="size-3.5 shrink-0" aria-hidden="true" />
         ) : null}
 
         <span className="font-medium">
@@ -65,42 +69,37 @@ export function LiveScanBanner({
         </span>
 
         {liveScan.phase && (
-          <span className="truncate text-[11px] opacity-80">{liveScan.phase}</span>
+          <span className="truncate text-[11px] opacity-90">{liveScan.phase}</span>
         )}
         {liveScan.message && !liveScan.phase && (
-          <span className="truncate text-[11px] opacity-80">{liveScan.message}</span>
+          <span className="truncate text-[11px] opacity-90">{liveScan.message}</span>
         )}
         {liveScan.error && (
-          <span className="truncate text-[11px] text-rose-200">{liveScan.error}</span>
+          <span className="truncate text-[11px] opacity-90">{liveScan.error}</span>
         )}
 
         {pct !== null && (
           <div className="hidden items-center gap-2 sm:flex">
-            <div className="h-1.5 w-28 overflow-hidden rounded-full bg-black/40">
-              <div
-                className="h-full rounded-full bg-sky-400 transition-all"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            <span className="mono text-[10px] opacity-80">{pct}%</span>
+            <Progress value={pct} aria-label="Scan progress" className="w-28" />
+            <span className="mono text-[11px] opacity-90">{pct}%</span>
           </div>
         )}
         {liveScan.elapsedSec !== null && liveScan.elapsedSec !== undefined && (
-          <span className="mono text-[10px] opacity-70">
+          <span className="mono text-[11px] opacity-90">
             {formatElapsed(liveScan.elapsedSec)}
           </span>
         )}
       </div>
 
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-2">
         {isRunning && (
           <Button
             variant="destructive"
             size="sm"
             disabled={cancelling}
             onClick={onCancel}
-            className="h-6 px-2.5 text-[11px]"
           >
+            {cancelling && <Spinner data-icon="inline-start" aria-hidden="true" />}
             {cancelling ? 'Cancelling…' : 'Cancel'}
           </Button>
         )}
@@ -110,30 +109,39 @@ export function LiveScanBanner({
             size="sm"
             disabled={loadingResult}
             onClick={onLoadResult}
-            className="h-6 px-2.5 text-[11px]"
           >
-            {loadingResult ? 'Loading…' : liveScan.status === 'cancelled' ? 'Load Partial' : 'Load Result'}
+            {loadingResult && <Spinner data-icon="inline-start" aria-hidden="true" />}
+            {loadingResult
+              ? 'Loading…'
+              : liveScan.status === 'cancelled'
+                ? 'Load partial'
+                : 'Load result'}
           </Button>
         )}
         {(isCompleted || liveScan.status === 'cancelled' || isFailed) && liveScan.hasXml && (
-          <a
-            href={getScanXmlUrl(liveScan.id)}
-            download={`hopradar-${liveScan.id}.xml`}
-            className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'h-6 px-2.5 text-[11px]')}
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={
+              <a
+                href={getScanXmlUrl(liveScan.id)}
+                download={`hopradar-${liveScan.id}.xml`}
+              />
+            }
           >
-            <Download className="h-3 w-3" />
+            <DownloadIcon data-icon="inline-start" aria-hidden="true" />
             XML
-          </a>
+          </Button>
         )}
         {!isRunning && (
           <Button
             variant="ghost"
             size="icon-sm"
             onClick={onDismiss}
-            className="h-6 w-6"
             aria-label="Dismiss scan banner"
           >
-            <X className="h-3.5 w-3.5" />
+            <XIcon />
           </Button>
         )}
       </div>

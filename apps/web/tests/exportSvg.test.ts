@@ -4,6 +4,7 @@ import {
   formatExportFilename,
 } from '../src/lib/exportSvg.ts';
 import { createDefaultFilters, evaluateFilters } from '../src/lib/filters.ts';
+import { getDeviceOverrideKey } from '../src/lib/deviceOverrides.ts';
 import { computeLayout } from '../src/lib/layout.ts';
 import { makeFlagshipScan } from './fixtures.ts';
 
@@ -84,5 +85,64 @@ describe('pure-vector SVG export', () => {
 
     expect(svg).toContain('viewBox="-200.00 -150.00 400.00 ');
     expect(svg).toContain('Silent hops bridged');
+  });
+
+  it('renders pure-vector device icons in icons mode and honors overrides', () => {
+    const scan = makeFlagshipScan();
+    const targetNode = Object.values(scan.nodes).find(
+      (n) => !n.isOrigin && !n.roles.silentHop,
+    )!;
+    const overrideKey = getDeviceOverrideKey(targetNode)!;
+    const deviceOverrides = { [overrideKey]: 'camera_nvr' as const };
+
+    const layoutIcons = computeLayout(scan, { mode: 'hop', nodeStyle: 'icons' });
+    const filters = createDefaultFilters();
+    const filterEval = evaluateFilters(scan, filters);
+
+    const { svg: iconSvg } = buildExportSvg({
+      scan,
+      layout: layoutIcons,
+      filters,
+      filterEval,
+      theme: 'dark',
+      nodeStyle: 'icons',
+      deviceOverrides,
+    });
+
+    expect(iconSvg).toContain('<g transform="translate(');
+    expect(iconSvg).toContain('Camera');
+    expect(iconSvg).not.toContain('var(--');
+    expect(iconSvg).not.toContain('<foreignObject');
+    expect(iconSvg).not.toContain('<filter');
+
+    const layoutDots = computeLayout(scan, { mode: 'hop', nodeStyle: 'dots' });
+    const { svg: dotSvg } = buildExportSvg({
+      scan,
+      layout: layoutDots,
+      filters,
+      filterEval,
+      theme: 'dark',
+      nodeStyle: 'dots',
+    });
+    expect(dotSvg).not.toContain('<g transform="translate(');
+  });
+
+  it('uses global MAC for override key and falls back to IP on randomized MAC', () => {
+    const scan = makeFlagshipScan();
+    const base = Object.values(scan.nodes).find((n) => !n.isOrigin && !n.roles.silentHop)!;
+    expect(
+      getDeviceOverrideKey({
+        ...base,
+        mac: { address: '00:1a:2b:3c:4d:5e', vendor: 'Test' },
+        ip: '192.168.1.99',
+      }),
+    ).toBe('mac:00:1A:2B:3C:4D:5E');
+    expect(
+      getDeviceOverrideKey({
+        ...base,
+        mac: { address: 'B2:2B:AA:BB:CC:DD', vendor: null },
+        ip: '192.168.1.99',
+      }),
+    ).toBe('ip:192.168.1.99');
   });
 });

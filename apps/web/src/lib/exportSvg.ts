@@ -7,12 +7,26 @@ import {
   type LayoutMode,
   type LayoutResult,
   type NodePosition,
+  type NodeStyle,
 } from './layout.ts';
 import {
   describeActiveFilters,
   type FilterEvaluation,
   type FilterState,
 } from './filters.ts';
+import type { ClusterPillMeta } from './clusters.ts';
+import {
+  mergeBounds,
+  type RadialFanResult,
+} from './labelLayout.ts';
+import {
+  getDeviceIconMeta,
+  renderDeviceIconSvgString,
+} from './deviceIcons.ts';
+import {
+  getEffectiveDeviceInfo,
+  type DeviceOverrideMap,
+} from './deviceOverrides.ts';
 import {
   getPalette,
   getTierColor,
@@ -20,6 +34,7 @@ import {
   type Palette,
   type ThemeMode,
 } from './tokens.ts';
+import type { DeviceCategory } from '@hop-radar/parser';
 
 export interface ExportViewport {
   x: number;
@@ -40,6 +55,12 @@ export interface ExportSvgOptions {
   searchMatchIds?: Set<string>;
   selectedId?: string | null;
   edgePaths?: EdgePath[];
+  nodeStyle?: NodeStyle;
+  deviceOverrides?: DeviceOverrideMap;
+  clusterPillMeta?: Record<string, ClusterPillMeta>;
+  clusterEdgeIds?: Set<string>;
+  clusterSummaryStamp?: string;
+  radialLayout?: RadialFanResult | null;
   timestamp?: Date;
 }
 
@@ -73,15 +94,17 @@ export function formatExportFilename(
   return `hopradar-${mode}${scalePart}-${stamp}.${ext}`;
 }
 
-function getEdgeStrokeColor(edge: HopEdge, palette: Palette): string {
+function getEdgeStrokeColor(edge: HopEdge, palette: Palette, isClusterEdge: boolean): string {
   if (edge.kind === 'loop' || edge.hasLoop) return palette.edges.loop;
+  if (isClusterEdge) return palette.cluster.edge;
   if (edge.kind === 'inferred') return palette.edges.inferred;
   if (edge.kind === 'gap') return palette.edges.gap;
   return palette.edges.trace;
 }
 
-function getEdgeMarkerId(edge: HopEdge): string {
+function getEdgeMarkerId(edge: HopEdge, isClusterEdge: boolean): string {
   if (edge.kind === 'loop' || edge.hasLoop) return 'hr-arrow-loop';
+  if (isClusterEdge) return 'hr-arrow-cluster';
   if (edge.kind === 'inferred') return 'hr-arrow-inferred';
   if (edge.kind === 'gap') return 'hr-arrow-gap';
   return 'hr-arrow-trace';
@@ -98,6 +121,8 @@ function renderNodeShapeSvg(
   dimmed: boolean,
   isSearchMatch: boolean,
   isSelected: boolean,
+  nodeStyle: NodeStyle,
+  category: DeviceCategory,
 ): string {
   const opacity = dimmed ? '0.22' : '1';
   const parts: string[] = [];
@@ -130,8 +155,28 @@ function renderNodeShapeSvg(
     const isNonUp = node.roles.targetHost && node.status !== null && node.status !== 'up';
     const isMerged = node.roles.targetHost && node.roles.transitRouter;
     const tierColor = getTierColor(node.rttMs, palette);
+    const iconColor = isNonUp ? palette.nonUp : tierColor;
 
-    if (isMerged) {
+    if (nodeStyle === 'icons') {
+      const dash = isNonUp ? ' stroke-dasharray="3 2"' : '';
+      if (isMerged) {
+        parts.push(
+          `<circle cx="${pos.x.toFixed(2)}" cy="${pos.y.toFixed(2)}" r="${(pos.outerR - 0.5).toFixed(2)}" fill="${palette.halo}" stroke="${palette.mergedHalo}" stroke-width="1.5" />`,
+          `<circle cx="${pos.x.toFixed(2)}" cy="${pos.y.toFixed(2)}" r="${pos.r.toFixed(2)}" fill="${palette.halo}" stroke="${iconColor}" stroke-width="1.75"${dash} />`,
+          renderDeviceIconSvgString(category, pos.x, pos.y, pos.r * 1.15, iconColor, 2),
+        );
+      } else if (node.roles.transitRouter) {
+        parts.push(
+          `<polygon points="${diamondPoints(pos.x, pos.y, pos.r + 1.5)}" fill="${palette.halo}" stroke="${iconColor}" stroke-width="1.75" />`,
+          renderDeviceIconSvgString(category, pos.x, pos.y, pos.r * 1.02, iconColor, 2),
+        );
+      } else {
+        parts.push(
+          `<circle cx="${pos.x.toFixed(2)}" cy="${pos.y.toFixed(2)}" r="${pos.r.toFixed(2)}" fill="${palette.halo}" stroke="${iconColor}" stroke-width="1.75"${dash} />`,
+          renderDeviceIconSvgString(category, pos.x, pos.y, pos.r * 1.18, iconColor, 2),
+        );
+      }
+    } else if (isMerged) {
       parts.push(
         `<circle cx="${pos.x.toFixed(2)}" cy="${pos.y.toFixed(2)}" r="${(pos.outerR - 0.5).toFixed(2)}" fill="${palette.halo}" stroke="${palette.mergedHalo}" stroke-width="1.5" />`,
       );
@@ -183,16 +228,40 @@ export function buildExportSvg(options: ExportSvgOptions): {
     viewport,
     searchMatchIds,
     selectedId,
+    nodeStyle = 'icons',
+    deviceOverrides = {},
+    clusterPillMeta,
+    clusterEdgeIds,
+    clusterSummaryStamp,
+    radialLayout,
     timestamp = new Date(),
   } = options;
 
   const palette = getPalette(theme);
 
-  // Determine world-space viewBox
-  let vbX = layout.bounds.minX;
-  let vbY = layout.bounds.minY;
-  let vbW = layout.bounds.width;
-  let vbH = layout.bounds.height;
+  // Classify visible nodes once for both rendering and icon legend
+  const categoriesById = new Map<string, DeviceCategory>();
+  const presentCategories = new Set<DeviceCategory>();
+  for (const id of scan.nodeOrder) {
+    if (!filterEval.visibleNodeIds.has(id)) continue;
+    if (clusterPillMeta?.[id]) continue;
+    const node = scan.nodes[id];
+    if (!node) continue;
+    const cat = getEffectiveDeviceInfo(node, deviceOverrides).category;
+    categoriesById.set(id, cat);
+    if (!node.isOrigin && !node.roles.silentHop) {
+      presentCategories.add(cat);
+    }
+  }
+
+  // Determine world-space viewBox (include radial fan labels when active)
+  const effectiveBounds = radialLayout
+    ? mergeBounds(layout.bounds, radialLayout.bounds)
+    : layout.bounds;
+  let vbX = effectiveBounds.minX;
+  let vbY = effectiveBounds.minY;
+  let vbW = effectiveBounds.width;
+  let vbH = effectiveBounds.height;
 
   if (viewportOnly && viewport && viewport.k > 0 && viewport.width > 0 && viewport.height > 0) {
     vbX = -viewport.x / viewport.k;
@@ -202,7 +271,10 @@ export function buildExportSvg(options: ExportSvgOptions): {
   }
 
   // Reserve room at bottom for compact legend & metadata stamp
-  const legendWorldH = Math.max(54, Math.min(84, vbH * 0.11));
+  const showDeviceLegendRow = nodeStyle === 'icons' && presentCategories.size > 0;
+  const legendWorldH = showDeviceLegendRow
+    ? Math.max(76, Math.min(112, vbH * 0.14))
+    : Math.max(54, Math.min(84, vbH * 0.11));
   const totalVbH = vbH + legendWorldH;
 
   // Explicit pixel width & height alongside viewBox (Fix #7)
@@ -250,6 +322,7 @@ export function buildExportSvg(options: ExportSvgOptions): {
     ['hr-arrow-gap', palette.edges.gap],
     ['hr-arrow-inferred', palette.edges.inferred],
     ['hr-arrow-loop', palette.edges.loop],
+    ['hr-arrow-cluster', palette.cluster.edge],
     ['hr-arrow-highlight', palette.edges.highlight],
   ];
   for (const [id, color] of markerDefs) {
@@ -284,11 +357,18 @@ export function buildExportSvg(options: ExportSvgOptions): {
     const edge = edgeById.get(ep.id);
     if (!edge) continue;
     const isDimmed = filterEval.dimmedEdgeIds.has(ep.id);
-    const stroke = getEdgeStrokeColor(edge, palette);
-    const markerId = getEdgeMarkerId(edge);
+    const isClusterEdge = Boolean(clusterEdgeIds?.has(ep.id));
+    const stroke = getEdgeStrokeColor(edge, palette, isClusterEdge);
+    const markerId = getEdgeMarkerId(edge, isClusterEdge);
     const isGap = edge.kind === 'gap' || ep.isSyntheticGap;
     const isInferred = edge.kind === 'inferred';
-    const dash = isGap ? ' stroke-dasharray="4 4"' : isInferred ? ' stroke-dasharray="6 3"' : '';
+    const dash = isClusterEdge
+      ? ' stroke-dasharray="4 3"'
+      : isGap
+        ? ' stroke-dasharray="4 4"'
+        : isInferred
+          ? ' stroke-dasharray="6 3"'
+          : '';
     const opacity = isDimmed ? '0.16' : ep.isLoopBowed ? '0.92' : '0.72';
     const sw = ep.isLoopBowed ? '1.8' : '1.25';
     out.push(
@@ -297,10 +377,11 @@ export function buildExportSvg(options: ExportSvgOptions): {
   }
   out.push('</g>');
 
-  // Nodes
+  // Nodes (collapsed cluster pills are rendered above in the pill layer)
   out.push('<g>');
   for (const id of scan.nodeOrder) {
     if (!filterEval.visibleNodeIds.has(id)) continue;
+    if (clusterPillMeta?.[id]) continue;
     const node = scan.nodes[id];
     const pos = layout.positions[id];
     if (!node || !pos) continue;
@@ -312,6 +393,8 @@ export function buildExportSvg(options: ExportSvgOptions): {
         filterEval.dimmedNodeIds.has(id),
         Boolean(searchMatchIds?.has(id)),
         selectedId === id,
+        nodeStyle,
+        categoriesById.get(id) ?? 'unknown',
       ),
     );
   }
@@ -332,10 +415,53 @@ export function buildExportSvg(options: ExportSvgOptions): {
   }
   out.push('</g>');
 
-  // Node labels
+  // Collapsed & Expanded Cluster Pills
+  if ((clusterPillMeta && Object.keys(clusterPillMeta).length > 0) || layout.expandedPills.length > 0) {
+    out.push('<g>');
+    if (clusterPillMeta) {
+      for (const id of scan.nodeOrder) {
+        const meta = clusterPillMeta[id];
+        if (!meta || !filterEval.visibleNodeIds.has(id)) continue;
+        const pos = layout.positions[id];
+        if (!pos) continue;
+        const w = pos.pillWidth ?? meta.collapsedWidth;
+        const h = pos.pillHeight ?? meta.height;
+        const dimmed = filterEval.dimmedNodeIds.has(id);
+        const isSearchMatch = Boolean(searchMatchIds?.has(id));
+        const rx = h / 2;
+        const strokeColor = meta.hasLoop
+          ? palette.edges.loop
+          : palette.cluster.collapsedStroke;
+        out.push(`<g opacity="${dimmed ? '0.28' : '1'}">`);
+        if (isSearchMatch) {
+          out.push(
+            `<rect x="${(pos.x - w / 2 - 4).toFixed(2)}" y="${(pos.y - h / 2 - 4).toFixed(2)}" width="${(w + 8).toFixed(2)}" height="${(h + 8).toFixed(2)}" rx="${(rx + 4).toFixed(2)}" fill="none" stroke="${palette.search}" stroke-width="2" stroke-dasharray="3 2" />`,
+          );
+        }
+        out.push(
+          `<rect x="${(pos.x - w / 2).toFixed(2)}" y="${(pos.y - h / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" rx="${rx.toFixed(2)}" fill="${palette.cluster.collapsedFill}" stroke="${strokeColor}" stroke-width="1.35" />`,
+          `<text x="${pos.x.toFixed(2)}" y="${(pos.y + 3.5).toFixed(2)}" text-anchor="middle" font-size="10" font-weight="600" fill="${palette.cluster.collapsedText}">${escapeXml(meta.collapsedText)}</text>`,
+          '</g>',
+        );
+      }
+    }
+    for (const ep of layout.expandedPills) {
+      const rx = ep.height / 2;
+      out.push(
+        '<g>',
+        `<rect x="${(ep.x - ep.width / 2).toFixed(2)}" y="${(ep.y - ep.height / 2).toFixed(2)}" width="${ep.width.toFixed(2)}" height="${ep.height.toFixed(2)}" rx="${rx.toFixed(2)}" fill="${palette.cluster.expandedFill}" stroke="${palette.cluster.expandedStroke}" stroke-width="1.2" />`,
+        `<text x="${ep.x.toFixed(2)}" y="${(ep.y + 3.5).toFixed(2)}" text-anchor="middle" font-size="10" font-weight="600" fill="${palette.cluster.expandedText}">${escapeXml(ep.text)}</text>`,
+        '</g>',
+      );
+    }
+    out.push('</g>');
+  }
+
+  // Node labels (skip nodes already shown in radial fan)
   out.push('<g>');
   for (const id of scan.nodeOrder) {
     if (!visibleLabels.has(id)) continue;
+    if (radialLayout?.nodeIds.has(id)) continue;
     const node = scan.nodes[id];
     const pos = layout.positions[id];
     if (!node || !pos) continue;
@@ -347,6 +473,28 @@ export function buildExportSvg(options: ExportSvgOptions): {
     );
   }
   out.push('</g>');
+
+  // Radial fan rotated text labels (pure vector SVG)
+  if (radialLayout && radialLayout.items.length > 0) {
+    out.push('<g>');
+    for (const item of radialLayout.items) {
+      const dimmed = filterEval.dimmedNodeIds.has(item.nodeId);
+      const isSearchMatch = Boolean(searchMatchIds?.has(item.nodeId));
+      const isSelected = selectedId === item.nodeId;
+      const opacity = dimmed && !isSelected && !isSearchMatch ? '0.24' : '1';
+      const fill = isSelected
+        ? palette.selection
+        : isSearchMatch
+          ? palette.search
+          : palette.text;
+      const text = isSelected ? item.activeText : item.nameText;
+      const fw = isSelected || isSearchMatch ? '600' : '400';
+      out.push(
+        `<text x="${item.lx.toFixed(2)}" y="${(item.ly + 3.4).toFixed(2)}" text-anchor="${item.textAnchor}" transform="rotate(${item.rotationDeg.toFixed(1)} ${item.lx.toFixed(2)} ${item.ly.toFixed(2)})" font-size="9.8" font-weight="${fw}" fill="${fill}" opacity="${opacity}" stroke="${palette.halo}" stroke-width="2.5" paint-order="stroke">${escapeXml(text)}</text>`,
+      );
+    }
+    out.push('</g>');
+  }
 
   // Legend & metadata stamp bar
   const footerY = vbY + vbH;
@@ -361,7 +509,7 @@ export function buildExportSvg(options: ExportSvgOptions): {
   );
 
   // Legend items row
-  const row1Y = footerY + legendWorldH * 0.36;
+  const row1Y = footerY + legendWorldH * (showDeviceLegendRow ? 0.25 : 0.36);
   const legendItems: Array<{ color: string; label: string; shape: 'dot' | 'ring' | 'line' | 'dash' }> = [
     { color: palette.tiers.fast, label: '< 5 ms', shape: 'dot' },
     { color: palette.tiers.moderate, label: '5–50 ms', shape: 'dot' },
@@ -397,8 +545,36 @@ export function buildExportSvg(options: ExportSvgOptions): {
     curX += item.label.length * 6.0 * scaleLabel + 18 * scaleLabel;
   }
 
+  // Device icons legend row (only categories present in the visible graph)
+  if (showDeviceLegendRow) {
+    const rowDevY = footerY + legendWorldH * 0.56;
+    let devX = padX;
+    const iconSize = 11 * scaleLabel;
+    const maxRight = vbX + vbW - Math.max(18, vbW * 0.025);
+    const orderedCats = [...presentCategories].sort((a, b) =>
+      getDeviceIconMeta(a).shortLabel.localeCompare(getDeviceIconMeta(b).shortLabel),
+    );
+    for (const cat of orderedCats) {
+      const label = getDeviceIconMeta(cat).shortLabel;
+      const itemW = iconSize + 4 * scaleLabel + label.length * 5.8 * scaleLabel + 14 * scaleLabel;
+      if (devX + itemW > maxRight && devX > padX) break;
+      out.push(
+        renderDeviceIconSvgString(
+          cat,
+          devX + iconSize / 2,
+          rowDevY,
+          iconSize,
+          palette.textMuted,
+          2,
+        ),
+        `<text x="${(devX + iconSize + 4 * scaleLabel).toFixed(2)}" y="${(rowDevY + 3.2 * scaleLabel).toFixed(2)}" font-size="${fsSmall}" fill="${palette.textMuted}">${escapeXml(label)}</text>`,
+      );
+      devX += itemW;
+    }
+  }
+
   // Metadata stamp row
-  const row2Y = footerY + legendWorldH * 0.74;
+  const row2Y = footerY + legendWorldH * (showDeviceLegendRow ? 0.83 : 0.74);
   const modeStamp =
     layout.mode === 'latency'
       ? `Latency (${layout.latencyScale === 'log' ? 'Log' : 'Linear'}${layout.p95CapActive ? ', p95 cap' : ''})`
@@ -410,6 +586,12 @@ export function buildExportSvg(options: ExportSvgOptions): {
     `${filterEval.visibleNodeIds.size} nodes / ${allDisplayEdges.length} edges`,
     `${timestamp.toISOString().slice(0, 19).replace('T', ' ')} UTC`,
   ];
+  if (radialLayout && radialLayout.items.length > 0) {
+    stampParts.push(`Labels: Radial fan (${radialLayout.items.length})`);
+  }
+  if (clusterSummaryStamp) {
+    stampParts.push(clusterSummaryStamp);
+  }
   if (activeFilterDesc.length > 0) {
     stampParts.push(`Filters: ${activeFilterDesc.join(', ')}`);
   }

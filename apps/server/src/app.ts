@@ -8,6 +8,14 @@ import {
   type CapabilityProbe,
   type CapabilityProbeDeps,
 } from './capabilities.js';
+import {
+  runTier1Enrichment,
+  validateEnrichTargets,
+  type AppProbeTarget,
+  type EnrichOptions,
+  type EnrichResult,
+} from './discovery/enrich.js';
+import { canonicalizeIp } from '@hop-radar/parser';
 import { ApiError, errorBody } from './errors.js';
 import { parseScanRequest } from './profiles.js';
 import {
@@ -38,6 +46,11 @@ export interface AppDeps {
   now?: () => number;
   generateId?: () => string;
   killProcessGroup?: (pid: number, signal: NodeJS.Signals) => void;
+  enrichRunner?: (
+    allowedSet: Set<string>,
+    ipv4s: readonly string[],
+    options?: EnrichOptions,
+  ) => Promise<EnrichResult>;
 }
 
 export interface ServerAppHandle {
@@ -489,6 +502,94 @@ export function createServerApp(deps: AppDeps = {}): ServerAppHandle {
     const scanId = c.req.param('scanId');
     const result = scanManager.cancel(scanId);
     return c.json(result, 200);
+  });
+
+  // Explicit, unprivileged Tier 1 LAN discovery enrichment (mDNS, SSDP, WS-Discovery/ONVIF, NBNS).
+  // Protected by the same loopback Host / Origin / X-HopRadar-Request middleware.
+  let enrichInFlight = false;
+  app.post('/api/enrich', async (c) => {
+    if (!isJsonContentType(c.req.header('content-type'))) {
+      throw new ApiError(
+        415,
+        'UNSUPPORTED_MEDIA_TYPE',
+        'Content-Type must be application/json.',
+      );
+    }
+
+    if (enrichInFlight) {
+      throw new ApiError(409, 'SCAN_ALREADY_RUNNING', 'A LAN discovery enrichment is already running.');
+    }
+
+    const rawText = await readBoundedBody(c, 128 * 1024);
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(rawText);
+    } catch {
+      throw new ApiError(400, 'INVALID_REQUEST', 'Request body must be valid JSON.');
+    }
+
+    const bodyObj =
+      parsedJson && typeof parsedJson === 'object' && !Array.isArray(parsedJson)
+        ? (parsedJson as Record<string, unknown>)
+        : {};
+    const validated = validateEnrichTargets(bodyObj.targets);
+    if (!validated.ok) {
+      throw new ApiError(400, 'INVALID_TARGET', validated.message);
+    }
+
+    // Sanitize optional Phase B read-only app probe targets strictly against validated.allowedSet
+    const includeAppProbes = bodyObj.includeAppProbes === true;
+    const appProbeTargets: AppProbeTarget[] = [];
+    if (includeAppProbes && Array.isArray(bodyObj.appProbeTargets)) {
+      for (const rawEntry of bodyObj.appProbeTargets) {
+        if (!rawEntry || typeof rawEntry !== 'object' || Array.isArray(rawEntry)) continue;
+        const entry = rawEntry as Record<string, unknown>;
+        if (typeof entry.ip !== 'string') continue;
+        const canon = canonicalizeIp(entry.ip.trim());
+        if (!canon || !validated.allowedSet.has(canon.ip)) continue;
+        if (!Array.isArray(entry.ports)) continue;
+        const ports: Array<AppProbeTarget['ports'][number]> = [];
+        const seenPorts = new Set<number>();
+        for (const rawPort of entry.ports) {
+          if (ports.length >= 12) break;
+          if (!rawPort || typeof rawPort !== 'object' || Array.isArray(rawPort)) continue;
+          const p = rawPort as Record<string, unknown>;
+          if (p.protocol !== 'tcp') continue;
+          const portNum = p.port;
+          if (
+            typeof portNum !== 'number' ||
+            !Number.isInteger(portNum) ||
+            portNum < 1 ||
+            portNum > 65535 ||
+            seenPorts.has(portNum)
+          ) {
+            continue;
+          }
+          seenPorts.add(portNum);
+          ports.push({
+            port: portNum,
+            protocol: 'tcp',
+            service: typeof p.service === 'string' ? p.service.slice(0, 64) : null,
+            tunnel: p.tunnel === 'ssl' ? 'ssl' : null,
+          });
+        }
+        if (ports.length > 0) {
+          appProbeTargets.push({ ip: canon.ip, ports });
+        }
+      }
+    }
+
+    enrichInFlight = true;
+    try {
+      const runner = deps.enrichRunner ?? runTier1Enrichment;
+      const result = await runner(validated.allowedSet, validated.ipv4s, {
+        includeAppProbes,
+        appProbeTargets,
+      });
+      return c.json(result, 200);
+    } finally {
+      enrichInFlight = false;
+    }
   });
 
   // Explicit 404 JSON for unknown /api and /api/* routes.

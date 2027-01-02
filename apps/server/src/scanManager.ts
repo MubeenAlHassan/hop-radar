@@ -10,7 +10,12 @@ import {
   type ScanSummary,
 } from '@hop-radar/parser';
 import { ApiError, type ApiErrorCode } from './errors.js';
-import { buildNmapArgs, type ProfileId, type ValidatedScanRequest } from './profiles.js';
+import {
+  buildNmapArgs,
+  resolveFinalTargets,
+  type ProfileId,
+  type ValidatedScanRequest,
+} from './profiles.js';
 
 export const DEFAULT_MAX_STDOUT_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_MAX_STDERR_BYTES = 64 * 1024;
@@ -374,10 +379,12 @@ export function createScanManager(deps: ScanManagerDeps = {}): ScanManager {
     const timeoutMs = Math.min(Math.max(1, options?.timeoutMs ?? defaultTimeoutMs), maxTimeoutMs);
     const args = buildNmapArgs(request, capability);
 
+    const finalTargets = resolveFinalTargets(request);
+
     const scan: ManagedScan = {
       scanId,
       profileId: request.profileId,
-      targets: [...request.targets],
+      targets: finalTargets,
       startedAt,
       finishedAt: null,
       status: 'running',

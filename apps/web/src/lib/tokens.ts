@@ -30,41 +30,59 @@ export interface Palette {
   search: string;
   selection: string;
   mergedHalo: string;
+  cluster: {
+    collapsedFill: string;
+    collapsedStroke: string;
+    collapsedText: string;
+    expandedFill: string;
+    expandedStroke: string;
+    expandedText: string;
+    edge: string;
+  };
 }
 
 export const DARK_PALETTE: Palette = {
   background: '#09090b',
-  surface: '#111113',
-  surfaceAlt: '#18181b',
-  border: '#27272a',
-  ring: '#27272a',
-  ringOuter: '#52525b',
+  surface: '#121215',
+  surfaceAlt: '#1a1a1f',
+  border: '#2e2e34',
+  ring: '#2e2e34',
+  ringOuter: '#6b6b76',
   ringLabel: '#e4e4e7',
   ringLabelMuted: '#a1a1aa',
-  ringLabelPill: '#18181b',
-  ringLabelPillBorder: '#3f3f46',
+  ringLabelPill: '#1a1a1f',
+  ringLabelPillBorder: '#46464f',
   text: '#fafafa',
   textMuted: '#a1a1aa',
   halo: '#09090b',
   origin: '#38bdf8',
-  silent: '#71717a',
-  nonUp: '#71717a',
+  silent: '#9ca3af',
+  nonUp: '#9ca3af',
   tiers: {
     fast: '#2dd4bf',
     moderate: '#fbbf24',
     slow: '#fb7185',
-    none: '#71717a',
+    none: '#9ca3af',
   },
   edges: {
-    trace: '#52525b',
-    gap: '#3f3f46',
-    inferred: '#60a5fa',
+    trace: '#6b6b76',
+    gap: '#60606b',
+    inferred: '#818cf8',
     loop: '#f97316',
     highlight: '#38bdf8',
   },
-  search: '#a78bfa',
-  selection: '#38bdf8',
+  search: '#c4b5fd',
+  selection: '#fafafa',
   mergedHalo: '#a1a1aa',
+  cluster: {
+    collapsedFill: '#0f2928',
+    collapsedStroke: '#2dd4bf',
+    collapsedText: '#5eead4',
+    expandedFill: '#1a1a1f',
+    expandedStroke: '#71717a',
+    expandedText: '#e4e4e7',
+    edge: '#2dd4bf',
+  },
 };
 
 export const LIGHT_PALETTE: Palette = {
@@ -93,13 +111,22 @@ export const LIGHT_PALETTE: Palette = {
   edges: {
     trace: '#64748b',
     gap: '#94a3b8',
-    inferred: '#2563eb',
+    inferred: '#4f46e5',
     loop: '#c2410c',
     highlight: '#0284c7',
   },
   search: '#6d28d9',
-  selection: '#0284c7',
+  selection: '#0f172a',
   mergedHalo: '#475569',
+  cluster: {
+    collapsedFill: '#f0fdfa',
+    collapsedStroke: '#0d9488',
+    collapsedText: '#0f766e',
+    expandedFill: '#f1f5f9',
+    expandedStroke: '#64748b',
+    expandedText: '#0f172a',
+    edge: '#0d9488',
+  },
 };
 
 export function getPalette(theme: ThemeMode): Palette {

@@ -67,6 +67,9 @@ export interface PortInfo {
   version: string | null;
   extrainfo: string | null;
   tunnel: 'ssl' | null;
+  deviceType?: string | null;
+  osType?: string | null;
+  cpes?: string[];
 }
 
 export interface ExtraPortsSummary {
@@ -106,6 +109,74 @@ export interface RttDetails {
   transitSamplesMs: number[];
 }
 
+export interface MdnsDiscoveryInfo {
+  host?: string;
+  model?: string;
+  manufacturer?: string;
+  friendlyName?: string;
+  services: string[];
+  hapCategory?: number;
+  matterVendorId?: string;
+  matterProductId?: string;
+}
+
+export interface SsdpDiscoveryInfo {
+  server?: string;
+  deviceType?: string;
+  manufacturer?: string;
+  modelName?: string;
+  modelNumber?: string;
+  friendlyName?: string;
+  presentationUrl?: string;
+}
+
+export interface OnvifDiscoveryInfo {
+  types: string[];
+  hardware?: string;
+  name?: string;
+  isWsdPrinter?: boolean;
+}
+
+export interface NbnsDiscoveryInfo {
+  name?: string;
+  workgroup?: string;
+  roles: string[];
+}
+
+export interface DhcpDiscoveryInfo {
+  hostname?: string;
+  mac?: string;
+  vendorClass?: string;
+}
+
+export interface AppProbeInfo {
+  port: number;
+  protocol: 'tcp';
+  kind: 'http' | 'tls' | 'ssh' | 'rtsp';
+  statusCode?: number;
+  title?: string;
+  serverHeader?: string;
+  poweredBy?: string;
+  authRealm?: string;
+  locationHeader?: string;
+  cookieNames?: string[];
+  faviconMmh3?: number;
+  tlsCn?: string;
+  tlsOrg?: string;
+  tlsSan?: string[];
+  tlsIssuer?: string;
+  banner?: string;
+}
+
+export interface NodeDiscoveryInfo {
+  mdns?: MdnsDiscoveryInfo;
+  ssdp?: SsdpDiscoveryInfo;
+  onvif?: OnvifDiscoveryInfo;
+  nbns?: NbnsDiscoveryInfo;
+  dhcp?: DhcpDiscoveryInfo;
+  probes?: AppProbeInfo[];
+}
+
 export interface TopologyNode {
   id: string;
   isOrigin: boolean;
@@ -138,6 +209,7 @@ export interface TopologyNode {
     hasDuplicateTtl: boolean;
     hasIncompleteTrace: boolean;
   };
+  discovery?: NodeDiscoveryInfo;
 }
 
 export interface HopEdge {
@@ -211,5 +283,54 @@ export interface Scan {
 export type ParseScanResult =
   | { ok: true; scan: Scan; warnings: ParseWarning[] }
   | { ok: false; error: ParseError; warnings: ParseWarning[] };
+
+export type DeviceCategory =
+  | 'origin'
+  | 'silent_hop'
+  | 'computer'
+  | 'laptop'
+  | 'phone'
+  | 'server'
+  | 'router_gateway'
+  | 'switch_ap'
+  | 'camera_nvr'
+  | 'printer'
+  | 'iot'
+  | 'storage_nas'
+  | 'tv_media'
+  | 'unknown';
+
+export type ClassificationConfidence = 'high' | 'medium' | 'low' | 'none';
+
+export interface DeviceClassification {
+  category: DeviceCategory;
+  confidence: ClassificationConfidence;
+  score: number;
+  reasons: string[];
+  isRandomizedMac: boolean;
+}
+
+export type ApplicationConfidence = 'high' | 'medium' | 'low';
+
+export type ApplicationSource =
+  | 'probe'
+  | 'discovery'
+  | 'cpe'
+  | 'service'
+  | 'port-combo'
+  | 'port';
+
+export interface DetectedApplication {
+  id: string;
+  name: string;
+  category: string;
+  confidence: ApplicationConfidence;
+  port?: number;
+  protocol?: 'tcp' | 'udp';
+  version?: string;
+  evidence: string[];
+  impliedDeviceCategory?: DeviceCategory;
+  source: ApplicationSource;
+}
 
 export const DEFAULT_MAX_INPUT_BYTES = 25 * 1024 * 1024;

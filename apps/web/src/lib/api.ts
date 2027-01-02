@@ -1,4 +1,4 @@
-import type { Scan } from '@hop-radar/parser';
+import { canonicalizeIp, type NodeDiscoveryInfo, type Scan } from '@hop-radar/parser';
 
 export type ProfileId =
   | 'ping-trace'
@@ -9,12 +9,19 @@ export type ProfileId =
 
 export type ScanTiming = 'T3' | 'T4';
 
+export const UPSTREAM_PROBE_TARGETS_IPV4 = ['1.1.1.1', '8.8.8.8'] as const;
+export const UPSTREAM_PROBE_TARGETS_IPV6 = [
+  '2606:4700:4700::1111',
+  '2001:4860:4860::8888',
+] as const;
+
 export interface ScanProfileMeta {
   id: ProfileId;
   label: string;
   description: string;
   requiresRaw: boolean;
   isPingOnly: boolean;
+  supportsUpstream: boolean;
   flags: string[];
 }
 
@@ -25,6 +32,7 @@ export const CURATED_PROFILES: ScanProfileMeta[] = [
     description: 'Host discovery with hop-by-hop traceroute (-sn --traceroute)',
     requiresRaw: true,
     isPingOnly: true,
+    supportsUpstream: true,
     flags: ['-sn', '--traceroute'],
   },
   {
@@ -33,6 +41,7 @@ export const CURATED_PROFILES: ScanProfileMeta[] = [
     description: 'SYN top-ports scan with version detection and traceroute (-sS -sV --top-ports 100 --traceroute)',
     requiresRaw: true,
     isPingOnly: false,
+    supportsUpstream: true,
     flags: ['-sS', '-sV', '--top-ports', '100', '--traceroute'],
   },
   {
@@ -41,6 +50,7 @@ export const CURATED_PROFILES: ScanProfileMeta[] = [
     description: 'SYN scan with version, OS detection, and traceroute (-sS -sV -O --top-ports 100 --traceroute)',
     requiresRaw: true,
     isPingOnly: false,
+    supportsUpstream: true,
     flags: ['-sS', '-sV', '-O', '--top-ports', '100', '--traceroute'],
   },
   {
@@ -49,6 +59,7 @@ export const CURATED_PROFILES: ScanProfileMeta[] = [
     description: 'TCP ping discovery without raw sockets (-sn)',
     requiresRaw: false,
     isPingOnly: true,
+    supportsUpstream: false,
     flags: ['-sn'],
   },
   {
@@ -57,6 +68,7 @@ export const CURATED_PROFILES: ScanProfileMeta[] = [
     description: 'TCP connect top-ports + version detection (-sT -sV --top-ports 100)',
     requiresRaw: false,
     isPingOnly: false,
+    supportsUpstream: false,
     flags: ['-sT', '-sV', '--top-ports', '100'],
   },
 ];
@@ -100,6 +112,7 @@ export interface StartScanRequest {
   targets: string[];
   noDns?: boolean;
   skipDiscovery?: boolean;
+  includeUpstream?: boolean;
   timing?: ScanTiming;
   ipv6?: boolean;
 }
@@ -356,6 +369,82 @@ export function getScanXmlUrl(scanId: string): string {
   return `/api/scans/${encodeURIComponent(scanId)}/xml`;
 }
 
+export interface EnrichStats {
+  mdns: number;
+  ssdp: number;
+  onvif: number;
+  nbns: number;
+  probes: number;
+  totalHosts: number;
+}
+
+export interface AppProbeTarget {
+  ip: string;
+  ports: Array<{
+    port: number;
+    protocol: 'tcp';
+    service?: string | null;
+    tunnel?: 'ssl' | null;
+  }>;
+}
+
+export interface EnrichLanOptions {
+  includeAppProbes?: boolean;
+  appProbeTargets?: AppProbeTarget[];
+}
+
+export interface EnrichResponse {
+  byIp: Record<string, NodeDiscoveryInfo>;
+  stats: EnrichStats;
+  durationMs: number;
+}
+
+export async function enrichLanTargets(
+  targets: string[],
+  options?: EnrichLanOptions,
+): Promise<ApiResult<EnrichResponse>> {
+  try {
+    const res = await fetch('/api/enrich', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'X-HopRadar-Request': '1',
+      },
+      body: JSON.stringify({
+        targets,
+        ...(options?.includeAppProbes
+          ? {
+              includeAppProbes: true,
+              appProbeTargets: options.appProbeTargets ?? [],
+            }
+          : {}),
+      }),
+    });
+    const body = await readJsonSafe(res);
+    if (!res.ok) {
+      return { ok: false, error: toApiError(res.status, body, 'LAN discovery enrichment failed.') };
+    }
+    const obj = (body ?? {}) as Record<string, unknown>;
+    if (!obj || typeof obj.byIp !== 'object' || obj.byIp === null) {
+      return {
+        ok: false,
+        error: { status: 500, code: 'INVALID_RESULT', message: 'Unexpected enrichment response.' },
+      };
+    }
+    return { ok: true, data: obj as unknown as EnrichResponse };
+  } catch (err) {
+    return {
+      ok: false,
+      error: {
+        status: 0,
+        code: 'BACKEND_UNREACHABLE',
+        message: err instanceof Error ? err.message : 'Backend server is unreachable.',
+      },
+    };
+  }
+}
+
 export interface ScanEventHandlers {
   onProgress?: (data: {
     progress: number | null;
@@ -463,9 +552,22 @@ export function subscribeScanEvents(
 export function buildOfflineNmapCommand(
   profileId: ProfileId,
   targetsRaw: string,
-  options: { noDns: boolean; skipDiscovery: boolean; timing: ScanTiming; ipv6: boolean },
+  options: {
+    noDns: boolean;
+    skipDiscovery: boolean;
+    includeUpstream?: boolean;
+    timing: ScanTiming;
+    ipv6: boolean;
+  },
 ): string {
-  const profile = CURATED_PROFILES.find((p) => p.id === profileId) ?? CURATED_PROFILES[0];
+  const selected = CURATED_PROFILES.find((p) => p.id === profileId) ?? CURATED_PROFILES[0];
+  // The offline command is executed manually with sudo, so promote discovery-only or
+  // unprivileged profiles to os-trace to populate ports, -sV metadata/CPEs, -O OS hints,
+  // traceroute hops, and open TCP targets for active app fingerprinting.
+  const profile =
+    selected.id === 'service-trace' || selected.id === 'os-trace'
+      ? selected
+      : (CURATED_PROFILES.find((p) => p.id === 'os-trace') ?? selected);
   const args: string[] = ['sudo', 'nmap'];
   if (options.ipv6) args.push('-6');
   args.push(...profile.flags);
@@ -477,7 +579,22 @@ export function buildOfflineNmapCommand(
     .split(/[\s,]+/)
     .map((t) => t.trim())
     .filter(Boolean);
-  args.push('--', ...(tokens.length > 0 ? tokens : ['192.168.1.0/24']));
+  const finalTargets =
+    tokens.length > 0 ? [...tokens] : [options.ipv6 ? '2001:db8::/120' : '192.168.1.0/24'];
+  if (options.includeUpstream) {
+    const existing = new Set(
+      finalTargets.map((t) => canonicalizeIp(t)?.ip ?? t.toLowerCase()),
+    );
+    const probes = options.ipv6 ? UPSTREAM_PROBE_TARGETS_IPV6 : UPSTREAM_PROBE_TARGETS_IPV4;
+    for (const probe of probes) {
+      const key = canonicalizeIp(probe)?.ip ?? probe.toLowerCase();
+      if (!existing.has(key)) {
+        existing.add(key);
+        finalTargets.push(probe);
+      }
+    }
+  }
+  args.push('--', ...finalTargets);
   return args.join(' ');
 }
 

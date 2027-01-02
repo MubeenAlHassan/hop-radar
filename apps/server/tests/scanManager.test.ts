@@ -99,6 +99,55 @@ describe('buildNmapArgs', () => {
     expect(args.some((a) => a.startsWith('--script'))).toBe(false);
     expect(args.slice(-3)).toEqual(['-', '--', '2001:db8::1']);
   });
+
+  it('appends curated IPv4/IPv6 upstream probe targets when includeUpstream is enabled on traceroute profiles', () => {
+    const fullLanReq = parseScanRequest({
+      profileId: 'ping-trace',
+      targets: ['192.168.1.0/24'],
+      includeUpstream: true,
+    });
+    const fullLanArgs = buildNmapArgs(fullLanReq, { rawPrivileged: true, needsPrivilegedFlag: true });
+    expect(fullLanArgs.slice(-4)).toEqual(['--', '192.168.1.0/24', '1.1.1.1', '8.8.8.8']);
+
+    const v4Req = parseScanRequest({
+      profileId: 'ping-trace',
+      targets: ['192.168.1.0/25', '1.1.1.1'],
+      includeUpstream: true,
+    });
+    const v4Args = buildNmapArgs(v4Req, { rawPrivileged: true, needsPrivilegedFlag: true });
+    expect(v4Args.slice(-4)).toEqual(['--', '192.168.1.0/25', '1.1.1.1', '8.8.8.8']);
+
+    const v6Req = parseScanRequest({
+      profileId: 'os-trace',
+      targets: ['2001:db8::/121', '2606:4700:4700:0::1111'],
+      includeUpstream: true,
+    });
+    const v6Args = buildNmapArgs(v6Req, { rawPrivileged: true, needsPrivilegedFlag: false });
+    expect(v6Args.slice(-4)).toEqual([
+      '--',
+      '2001:db8::/121',
+      '2606:4700:4700:0::1111',
+      '2001:4860:4860::8888',
+    ]);
+  });
+
+  it('rejects includeUpstream on unprivileged profiles and non-boolean values', () => {
+    expect(() =>
+      parseScanRequest({
+        profileId: 'unpriv-discovery',
+        targets: ['192.168.1.1'],
+        includeUpstream: true,
+      }),
+    ).toThrow(/--traceroute/);
+
+    expect(() =>
+      parseScanRequest({
+        profileId: 'ping-trace',
+        targets: ['192.168.1.1'],
+        includeUpstream: 'yes',
+      }),
+    ).toThrow(/boolean/);
+  });
 });
 
 describe('createTaskProgressExtractor', () => {
@@ -143,7 +192,11 @@ describe('scanManager', () => {
       generateId: () => 'scan-1',
     });
 
-    const req = parseScanRequest({ profileId: 'ping-trace', targets: ['192.168.1.1'] });
+    const req = parseScanRequest({
+      profileId: 'ping-trace',
+      targets: ['192.168.1.1'],
+      includeUpstream: true,
+    });
     const started = manager.start(req, {
       nmapPath: '/usr/bin/nmap',
       rawPrivileged: true,
@@ -156,6 +209,8 @@ describe('scanManager', () => {
     expect(capturedOpts?.stdio).toEqual(['ignore', 'pipe', 'pipe']);
     expect(capturedOpts?.env).toEqual({ PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' });
     expect(capturedArgs[0]).toBe('--privileged');
+    expect(capturedArgs.slice(-4)).toEqual(['--', '192.168.1.1', '1.1.1.1', '8.8.8.8']);
+    expect(manager.getCurrent()?.targets).toEqual(['192.168.1.1', '1.1.1.1', '8.8.8.8']);
 
     const events: string[] = [];
     manager.subscribe('scan-1', 0, (ev) => {

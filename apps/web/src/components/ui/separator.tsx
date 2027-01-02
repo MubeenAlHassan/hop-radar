@@ -1,21 +1,22 @@
-import { cn } from '../../lib/utils.ts';
+import { Separator as SeparatorPrimitive } from "@base-ui/react/separator"
+import { cn } from "cn"
 
-export function Separator({
-  orientation = 'horizontal',
+function Separator({
   className,
-}: {
-  orientation?: 'horizontal' | 'vertical';
-  className?: string;
-}) {
+  orientation = "horizontal",
+  ...props
+}: SeparatorPrimitive.Props) {
   return (
-    <div
-      role="separator"
-      aria-orientation={orientation}
+    <SeparatorPrimitive
+      data-slot="separator"
+      orientation={orientation}
       className={cn(
-        'shrink-0 bg-border',
-        orientation === 'horizontal' ? 'h-px w-full' : 'h-4 w-px',
-        className,
+        "shrink-0 bg-border data-horizontal:h-px data-horizontal:w-full data-vertical:w-px data-vertical:self-stretch",
+        className
       )}
+      {...props}
     />
-  );
+  )
 }
+
+export { Separator }

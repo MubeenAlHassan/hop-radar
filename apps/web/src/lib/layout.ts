@@ -4,6 +4,7 @@ import type { HopEdge, Scan, TopologyNode } from '@hop-radar/parser';
 
 export type LayoutMode = 'hop' | 'latency';
 export type LatencyScale = 'log' | 'linear';
+export type NodeStyle = 'dots' | 'icons';
 export type ZoomBucket = 'far' | 'normal' | 'close' | 'detail';
 
 export interface RingSpec {
@@ -14,6 +15,32 @@ export interface RingSpec {
   dashed: boolean;
   kind: 'hop' | 'latency' | 'unplaced' | 'no-rtt' | 'cap';
   labelAngleRad: number;
+}
+
+export interface PillSize {
+  width: number;
+  height: number;
+}
+
+export interface ExpandedPillInput {
+  clusterId: string;
+  label: string;
+  text: string;
+  width: number;
+  height: number;
+  memberIds: string[];
+}
+
+export interface ExpandedPillPosition {
+  clusterId: string;
+  label: string;
+  text: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  theta: number;
+  ringRadius: number;
 }
 
 export interface NodePosition {
@@ -29,6 +56,8 @@ export interface NodePosition {
   isInterpolatedSilent: boolean;
   isClusteredFast: boolean;
   isCappedOutlier: boolean;
+  pillWidth?: number;
+  pillHeight?: number;
   labelX: number;
   labelY: number;
   labelAnchor: 'start' | 'middle' | 'end';
@@ -62,6 +91,7 @@ export interface LayoutResult {
   maxHopCount: number;
   maxRttMs: number;
   outerRingCount: number;
+  expandedPills: ExpandedPillPosition[];
 }
 
 export interface EdgePath {
@@ -87,6 +117,9 @@ export interface LayoutOptions {
   mode: LayoutMode;
   latencyScale?: LatencyScale;
   useP95Cap?: boolean;
+  nodeStyle?: NodeStyle;
+  pillSizes?: Record<string, PillSize>;
+  expandedPills?: ExpandedPillInput[];
 }
 
 export interface EdgePathOptions {
@@ -139,15 +172,39 @@ function getNodeVisualRadii(
   node: TopologyNode,
   totalNonOrigin: number,
   isClusteredFast: boolean,
-): { r: number; outerR: number } {
+  nodeStyle: NodeStyle = 'dots',
+  pillSizes?: Record<string, PillSize>,
+): { r: number; outerR: number; pillWidth?: number; pillHeight?: number } {
+  const pill = pillSizes?.[node.id];
+  if (pill) {
+    const r = Math.max(pill.height / 2, 11);
+    const outerR = Math.max(pill.width / 2, r + 4);
+    return { r, outerR, pillWidth: pill.width, pillHeight: pill.height };
+  }
+  const isIcons = nodeStyle === 'icons';
   if (node.isOrigin) {
-    return { r: 12, outerR: 16 };
+    return isIcons ? { r: 14, outerR: 18 } : { r: 12, outerR: 16 };
   }
   if (node.roles.silentHop) {
-    return { r: 4.5, outerR: 6 };
+    return isIcons ? { r: 5.5, outerR: 7 } : { r: 4.5, outerR: 6 };
   }
   const isDense = totalNonOrigin > 100;
   const isMerged = node.roles.targetHost && node.roles.transitRouter;
+  if (isIcons) {
+    if (isMerged) {
+      const r = isDense ? 10 : 12.5;
+      return { r, outerR: r + 4 };
+    }
+    if (node.roles.transitRouter) {
+      const r = isDense ? 10.5 : 13;
+      return { r, outerR: r + 3 };
+    }
+    if (isClusteredFast) {
+      return { r: 7.5, outerR: 9 };
+    }
+    const r = isDense ? 8.5 : 11.5;
+    return { r, outerR: r + 1.5 };
+  }
   if (isMerged) {
     const r = isDense ? 6.5 : 8.5;
     return { r, outerR: r + 5 };
@@ -330,6 +387,7 @@ function assignLoopbackPositions(
   loopbacks: TopologyNode[],
   totalNonOrigin: number,
   positions: Record<string, NodePosition>,
+  nodeStyle: NodeStyle = 'dots',
 ): void {
   if (loopbacks.length === 0) return;
   const diagonalSlots = [Math.PI / 4, -Math.PI / 4, (3 * Math.PI) / 4, (-3 * Math.PI) / 4];
@@ -339,7 +397,7 @@ function assignLoopbackPositions(
       sorted.length <= 4
         ? diagonalSlots[i]
         : normalizeAngle(Math.PI / 4 + (TWO_PI * i) / sorted.length);
-    const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false);
+    const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle);
     const x = Math.cos(theta) * LOOPBACK_ORBIT_R;
     const y = Math.sin(theta) * LOOPBACK_ORBIT_R;
     const lbl = computeLabelOffset(x, y, theta, outerR, true, false);
@@ -371,6 +429,8 @@ function placeOuterRingNodes(
   radius: number,
   totalNonOrigin: number,
   positions: Record<string, NodePosition>,
+  nodeStyle: NodeStyle = 'dots',
+  pillSizes?: Record<string, PillSize>,
 ): void {
   if (nodes.length === 0) return;
   const sorted = [...nodes].sort((a, b) => {
@@ -381,7 +441,13 @@ function placeOuterRingNodes(
   const n = sorted.length;
   sorted.forEach((node, i) => {
     const theta = normalizeAngle(TOP_ANGLE + Math.PI / n + (TWO_PI * i) / n);
-    const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false);
+    const { r, outerR, pillWidth, pillHeight } = getNodeVisualRadii(
+      node,
+      totalNonOrigin,
+      false,
+      nodeStyle,
+      pillSizes,
+    );
     const x = Math.cos(theta) * radius;
     const y = Math.sin(theta) * radius;
     const lbl = computeLabelOffset(x, y, theta, outerR, false, false);
@@ -398,6 +464,8 @@ function placeOuterRingNodes(
       isInterpolatedSilent: false,
       isClusteredFast: false,
       isCappedOutlier: false,
+      pillWidth,
+      pillHeight,
       ...lbl,
       labelPriority: getLabelPriority(node),
     };
@@ -519,7 +587,13 @@ function computePercentile(sorted: number[], p: number): number {
  * Never distorts a node's RTT radius (`targetR`); only nudges `theta`.
  */
 function separateTangentiallyInBands(
-  items: Array<{ targetR: number; theta: number; outerR: number }>,
+  items: Array<{
+    targetR: number;
+    theta: number;
+    outerR: number;
+    pillWidth?: number;
+    pillHeight?: number;
+  }>,
   minGap: number,
   iterations = 18,
 ): void {
@@ -532,6 +606,27 @@ function separateTangentiallyInBands(
       const a = items[i];
       for (let j = i + 1; j < n; j++) {
         const b = items[j];
+        const hasPill = Boolean(a.pillWidth || b.pillWidth);
+        if (hasPill) {
+          const ax = Math.cos(a.theta) * a.targetR;
+          const ay = Math.sin(a.theta) * a.targetR;
+          const bx = Math.cos(b.theta) * b.targetR;
+          const by = Math.sin(b.theta) * b.targetR;
+          const ahw = (a.pillWidth ? a.pillWidth / 2 : a.outerR) + minGap * 0.5;
+          const ahh = (a.pillHeight ? a.pillHeight / 2 : a.outerR) + minGap * 0.5;
+          const bhw = (b.pillWidth ? b.pillWidth / 2 : b.outerR) + minGap * 0.5;
+          const bhh = (b.pillHeight ? b.pillHeight / 2 : b.outerR) + minGap * 0.5;
+          if (Math.abs(ax - bx) >= ahw + bhw || Math.abs(ay - by) >= ahh + bhh) {
+            continue;
+          }
+          const dTheta = shortestAngleDiff(a.theta, b.theta);
+          const sign = dTheta === 0 ? (i % 2 === 0 ? 1 : -1) : Math.sign(dTheta);
+          const step = 0.08;
+          a.theta = normalizeAngle(a.theta - sign * step);
+          b.theta = normalizeAngle(b.theta + sign * step);
+          anyMoved = true;
+          continue;
+        }
         const minDist = a.outerR + b.outerR + minGap;
         const dr = Math.abs(a.targetR - b.targetR);
         if (dr >= minDist) continue;
@@ -573,6 +668,7 @@ function formatTickMs(ms: number): string {
 function computeBounds(
   positions: Record<string, NodePosition>,
   rings: RingSpec[],
+  expandedPills: ExpandedPillPosition[] = [],
 ): LayoutBounds {
   let maxR = 120;
   for (const ring of rings) {
@@ -584,11 +680,21 @@ function computeBounds(
   let maxY = maxR;
 
   for (const pos of Object.values(positions)) {
-    const pad = pos.outerR + 28;
-    if (pos.x - pad < minX) minX = pos.x - pad;
-    if (pos.x + pad > maxX) maxX = pos.x + pad;
-    if (pos.y - pad < minY) minY = pos.y - pad;
-    if (pos.y + pad > maxY) maxY = pos.y + pad;
+    const padX = (pos.pillWidth ? pos.pillWidth / 2 : pos.outerR) + 28;
+    const padY = (pos.pillHeight ? pos.pillHeight / 2 : pos.outerR) + 28;
+    if (pos.x - padX < minX) minX = pos.x - padX;
+    if (pos.x + padX > maxX) maxX = pos.x + padX;
+    if (pos.y - padY < minY) minY = pos.y - padY;
+    if (pos.y + padY > maxY) maxY = pos.y + padY;
+  }
+
+  for (const ep of expandedPills) {
+    const padX = ep.width / 2 + 20;
+    const padY = ep.height / 2 + 20;
+    if (ep.x - padX < minX) minX = ep.x - padX;
+    if (ep.x + padX > maxX) maxX = ep.x + padX;
+    if (ep.y - padY < minY) minY = ep.y - padY;
+    if (ep.y + padY > maxY) maxY = ep.y + padY;
   }
 
   const margin = 48;
@@ -607,6 +713,106 @@ function computeBounds(
   };
 }
 
+function boxFromCenter(cx: number, cy: number, w: number, h: number, pad = 0): Box2D {
+  return {
+    minX: cx - w / 2 - pad,
+    maxX: cx + w / 2 + pad,
+    minY: cy - h / 2 - pad,
+    maxY: cy + h / 2 + pad,
+  };
+}
+
+function computeExpandedPillPositions(
+  inputs: ExpandedPillInput[] | undefined,
+  positions: Record<string, NodePosition>,
+  rings: RingSpec[],
+): ExpandedPillPosition[] {
+  if (!inputs || inputs.length === 0) return [];
+
+  const obstacles: Box2D[] = [];
+  for (const pos of Object.values(positions)) {
+    const w = pos.pillWidth ?? pos.outerR * 2;
+    const h = pos.pillHeight ?? pos.outerR * 2;
+    obstacles.push(boxFromCenter(pos.x, pos.y, w, h, 4));
+  }
+  for (const ring of rings) {
+    const lx = Math.cos(ring.labelAngleRad) * ring.radius;
+    const ly = Math.sin(ring.labelAngleRad) * ring.radius;
+    const fullText = ring.subtitle ? `${ring.label} · ${ring.subtitle}` : ring.label;
+    const pillW = Math.max(46, fullText.length * 6.4 + 14);
+    obstacles.push(boxFromCenter(lx, ly, pillW, 18, 6));
+  }
+
+  const placed: ExpandedPillPosition[] = [];
+  const angleOffsets = [0, 0.16, -0.16, 0.32, -0.32, 0.5, -0.5, 0.72, -0.72, 1.0, -1.0, Math.PI];
+
+  const sorted = [...inputs].sort((a, b) => a.clusterId.localeCompare(b.clusterId));
+  for (const input of sorted) {
+    const members = input.memberIds
+      .map((id) => positions[id])
+      .filter((p): p is NodePosition => Boolean(p));
+    if (members.length === 0) continue;
+
+    let sumSin = 0;
+    let sumCos = 0;
+    let maxMemberR = 0;
+    for (const m of members) {
+      sumSin += Math.sin(m.theta);
+      sumCos += Math.cos(m.theta);
+      if (m.ringRadius > maxMemberR) maxMemberR = m.ringRadius;
+    }
+
+    const concentration = Math.hypot(sumSin, sumCos) / members.length;
+    // When members wrap all the way around a ring, anchor the Collapse pill at 6 o'clock
+    let baseTheta = concentration < 0.2 ? Math.PI / 2 : Math.atan2(sumSin, sumCos);
+    if (Math.abs(shortestAngleDiff(baseTheta, TOP_ANGLE)) < 0.32) {
+      baseTheta = normalizeAngle(TOP_ANGLE + 0.38);
+    }
+
+    const baseR = maxMemberR + 36;
+    const radialSteps = [baseR, baseR + 26, baseR + 52];
+    let chosenX = Math.cos(baseTheta) * baseR;
+    let chosenY = Math.sin(baseTheta) * baseR;
+    let chosenTheta = baseTheta;
+    let chosenR = baseR;
+    let found = false;
+
+    for (const r of radialSteps) {
+      for (const dTheta of angleOffsets) {
+        const theta = normalizeAngle(baseTheta + dTheta);
+        if (Math.abs(shortestAngleDiff(theta, TOP_ANGLE)) < 0.22) continue;
+        const x = Math.cos(theta) * r;
+        const y = Math.sin(theta) * r;
+        const candidate = boxFromCenter(x, y, input.width, input.height, 4);
+        if (!obstacles.some((ob) => boxesOverlap(ob, candidate))) {
+          chosenX = x;
+          chosenY = y;
+          chosenTheta = theta;
+          chosenR = r;
+          found = true;
+          break;
+        }
+      }
+      if (found) break;
+    }
+
+    obstacles.push(boxFromCenter(chosenX, chosenY, input.width, input.height, 4));
+    placed.push({
+      clusterId: input.clusterId,
+      label: input.label,
+      text: input.text,
+      x: chosenX,
+      y: chosenY,
+      width: input.width,
+      height: input.height,
+      theta: chosenTheta,
+      ringRadius: chosenR,
+    });
+  }
+
+  return placed;
+}
+
 /**
  * Computes pure-math coordinates, ring specs, and label anchor points for a Scan
  * in either Hop-Count mode or Latency mode (Log or Linear). Zero DOM access.
@@ -615,6 +821,9 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
   const mode = options.mode;
   const latencyScale: LatencyScale = options.latencyScale ?? 'log';
   const useP95Cap = Boolean(options.useP95Cap);
+  const nodeStyle: NodeStyle = options.nodeStyle ?? 'dots';
+  const pillSizes = options.pillSizes;
+  const expandedPillInputs = options.expandedPills;
 
   const positions: Record<string, NodePosition> = {};
   const rings: RingSpec[] = [];
@@ -626,11 +835,11 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
   const nonOriginNodes = allNodes.filter((n) => !n.isOrigin);
   const totalNonOrigin = nonOriginNodes.length;
   const isDense = totalNonOrigin > 100;
-  const leafRadius = isDense ? 4.5 : 7;
+  const leafRadius = nodeStyle === 'icons' ? (isDense ? 8.5 : 11.5) : isDense ? 4.5 : 7;
 
   // Origin pinned at (0, 0)
   if (originNode) {
-    const { r, outerR } = getNodeVisualRadii(originNode, totalNonOrigin, false);
+    const { r, outerR } = getNodeVisualRadii(originNode, totalNonOrigin, false, nodeStyle);
     positions[originNode.id] = {
       id: originNode.id,
       x: 0,
@@ -655,7 +864,7 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
   const loopbacks = nonOriginNodes.filter(isLoopbackNode);
   const regularNodes = nonOriginNodes.filter((n) => !isLoopbackNode(n));
 
-  assignLoopbackPositions(loopbacks, totalNonOrigin, positions);
+  assignLoopbackPositions(loopbacks, totalNonOrigin, positions, nodeStyle);
 
   // Compute Hop-1 subtitle eligibility across whole scan
   const hasHop1LocalSubtitle = regularNodes.some(
@@ -702,10 +911,17 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
 
     for (const h of hopLevels) {
       const group = byHop.get(h)!;
-      const radii = group.map((node) => getNodeVisualRadii(node, totalNonOrigin, false));
+      const radii = group.map((node) =>
+        getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle, pillSizes),
+      );
+      const maxPillHalfW = radii.reduce(
+        (acc, rr) => (rr.pillWidth ? Math.max(acc, rr.pillWidth / 2) : acc),
+        0,
+      );
       const sumArc = radii.reduce((acc, rr) => acc + 2 * (rr.outerR + padPerNode), 0);
       const demandRadius = sumArc / TWO_PI;
-      const baseFloor = prevRadius === 0 ? 86 : prevRadius + minStep;
+      const ring1Floor = maxPillHalfW > 0 ? Math.max(86, maxPillHalfW + 40) : 86;
+      const baseFloor = prevRadius === 0 ? ring1Floor : prevRadius + minStep;
       const ringR = Math.max(baseFloor, demandRadius);
       if (prevRadius === 0) firstRingRadius = ringR;
       prevRadius = ringR;
@@ -726,7 +942,15 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
       const anchorStrength = demandRatio > 0.72 ? 0 : 0.08;
 
       const simNodes: ForceRingNode[] = group.map((node, idx) => {
-        const theta = baseAngles.get(node.id) ?? normalizeAngle(TOP_ANGLE + (TWO_PI * idx) / group.length);
+        let theta = baseAngles.get(node.id) ?? normalizeAngle(TOP_ANGLE + (TWO_PI * idx) / group.length);
+        // Keep a lone collapsed pill out from under the 12 o'clock ring label
+        if (
+          group.length === 1 &&
+          radii[idx].pillWidth &&
+          Math.abs(shortestAngleDiff(theta, TOP_ANGLE)) < 0.35
+        ) {
+          theta = Math.PI / 2;
+        }
         const targetX = Math.cos(theta) * ringR;
         const targetY = Math.sin(theta) * ringR;
         return {
@@ -766,7 +990,7 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
 
       simNodes.forEach((sn, idx) => {
         const node = group[idx];
-        const { r, outerR } = radii[idx];
+        const { r, outerR, pillWidth, pillHeight } = radii[idx];
         const x = Math.cos(sn.theta) * ringR;
         const y = Math.sin(sn.theta) * ringR;
         const lbl = computeLabelOffset(x, y, sn.theta, outerR, false, false);
@@ -783,6 +1007,8 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
           isInterpolatedSilent: false,
           isClusteredFast: false,
           isCappedOutlier: false,
+          pillWidth,
+          pillHeight,
           ...lbl,
           labelPriority: getLabelPriority(node),
         };
@@ -792,7 +1018,11 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     let outerRadius = prevRadius;
     if (unplaced.length > 0) {
       const sumArc = unplaced.reduce(
-        (acc, node) => acc + 2 * (getNodeVisualRadii(node, totalNonOrigin, false).outerR + padPerNode),
+        (acc, node) =>
+          acc +
+          2 *
+            (getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle, pillSizes).outerR +
+              padPerNode),
         0,
       );
       const demandR = sumArc / TWO_PI;
@@ -810,12 +1040,13 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
         kind: 'unplaced',
         labelAngleRad: TOP_ANGLE,
       });
-      placeOuterRingNodes(unplaced, outerRadius, totalNonOrigin, positions);
+      placeOuterRingNodes(unplaced, outerRadius, totalNonOrigin, positions, nodeStyle, pillSizes);
     } else if (outerRadius === 0) {
       outerRadius = HOP_UNPLACED_FALLBACK_R;
     }
 
     const originClearance = Math.max(MIN_ORIGIN_CLEARANCE, Math.min(firstRingRadius * 0.55, 64));
+    const expandedPills = computeExpandedPillPositions(expandedPillInputs, positions, rings);
 
     return {
       mode,
@@ -828,13 +1059,14 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
       outerRadius,
       rings,
       positions,
-      bounds: computeBounds(positions, rings),
+      bounds: computeBounds(positions, rings, expandedPills),
       linearClusterCount: 0,
       hasHop1LocalSubtitle,
       leafRadius,
       maxHopCount,
       maxRttMs,
       outerRingCount: unplaced.length,
+      expandedPills,
     };
   }
 
@@ -943,6 +1175,8 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     theta: number;
     outerR: number;
     r: number;
+    pillWidth?: number;
+    pillHeight?: number;
     isInterpolatedSilent: boolean;
     isClusteredFast: boolean;
     isCappedOutlier: boolean;
@@ -955,9 +1189,15 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     const rtt = node.rttMs!;
     const isCappedOutlier = p95CapActive && rtt > linearDomainMax;
     if (isCappedOutlier) hasCappedOutliers = true;
-    const targetR = isCappedOutlier ? cappedOutlierR : mapRttToRadius(rtt);
     const isClusteredFast = fastClusterIdSet.has(node.id);
-    const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, isClusteredFast);
+    const { r, outerR, pillWidth, pillHeight } = getNodeVisualRadii(
+      node,
+      totalNonOrigin,
+      isClusteredFast,
+      nodeStyle,
+      pillSizes,
+    );
+    const targetR = isCappedOutlier ? cappedOutlierR : mapRttToRadius(rtt);
     const theta = baseAngles.get(node.id) ?? TOP_ANGLE + Math.PI / 4;
     const item: LatencyWorkItem = {
       node,
@@ -965,6 +1205,8 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
       theta,
       outerR,
       r,
+      pillWidth,
+      pillHeight,
       isInterpolatedSilent: false,
       isClusteredFast,
       isCappedOutlier,
@@ -1036,7 +1278,7 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
           interpTheta = prevTheta;
         }
 
-        const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false);
+        const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle);
         const item: LatencyWorkItem = {
           node,
           targetR: interpR,
@@ -1061,7 +1303,7 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     const h = node.hopCount !== null && Number.isFinite(node.hopCount) ? Math.max(1, node.hopCount) : 1;
     const frac = Math.min(1, h / (denomHops + 1));
     const interpR = LATENCY_R_MIN + (outerDataRadius - LATENCY_R_MIN) * frac;
-    const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false);
+    const { r, outerR } = getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle);
     const theta = baseAngles.get(node.id) ?? TOP_ANGLE + Math.PI / 3;
     const item: LatencyWorkItem = {
       node,
@@ -1142,6 +1384,8 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
       isInterpolatedSilent: it.isInterpolatedSilent,
       isClusteredFast: it.isClusteredFast,
       isCappedOutlier: it.isCappedOutlier,
+      pillWidth: it.pillWidth,
+      pillHeight: it.pillHeight,
       ...lbl,
       labelPriority: getLabelPriority(it.node),
     };
@@ -1151,7 +1395,10 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
   let outerRadius = hasCappedOutliers ? cappedOutlierR : outerDataRadius;
   if (noRttNodes.length > 0) {
     const sumArc = noRttNodes.reduce(
-      (acc, node) => acc + 2 * (getNodeVisualRadii(node, totalNonOrigin, false).outerR + 8),
+      (acc, node) =>
+        acc +
+        2 *
+          (getNodeVisualRadii(node, totalNonOrigin, false, nodeStyle, pillSizes).outerR + 8),
       0,
     );
     const demandR = sumArc / TWO_PI;
@@ -1164,8 +1411,10 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
       kind: 'no-rtt',
       labelAngleRad: TOP_ANGLE,
     });
-    placeOuterRingNodes(noRttNodes, outerRadius, totalNonOrigin, positions);
+    placeOuterRingNodes(noRttNodes, outerRadius, totalNonOrigin, positions, nodeStyle, pillSizes);
   }
+
+  const expandedPills = computeExpandedPillPositions(expandedPillInputs, positions, rings);
 
   return {
     mode,
@@ -1178,13 +1427,14 @@ export function computeLayout(scan: Scan, options: LayoutOptions): LayoutResult 
     outerRadius,
     rings,
     positions,
-    bounds: computeBounds(positions, rings),
+    bounds: computeBounds(positions, rings, expandedPills),
     linearClusterCount,
     hasHop1LocalSubtitle,
     leafRadius: shrinkFastLeaves ? 4 : leafRadius,
     maxHopCount,
     maxRttMs,
     outerRingCount: noRttNodes.length,
+    expandedPills,
   };
 }
 
@@ -1221,10 +1471,33 @@ function minQuadDistToOrigin(
   return minD;
 }
 
+function trimPointToNode(
+  cx: number,
+  cy: number,
+  dirX: number,
+  dirY: number,
+  pos: NodePosition,
+  extraPad = 0,
+): { x: number; y: number } {
+  const len = Math.hypot(dirX, dirY) || 1;
+  const ux = dirX / len;
+  const uy = dirY / len;
+  if (pos.pillWidth && pos.pillHeight) {
+    const hw = pos.pillWidth / 2 + extraPad;
+    const hh = pos.pillHeight / 2 + extraPad;
+    const tx = Math.abs(ux) > 1e-6 ? hw / Math.abs(ux) : Infinity;
+    const ty = Math.abs(uy) > 1e-6 ? hh / Math.abs(uy) : Infinity;
+    const dist = Math.min(tx, ty);
+    return { x: cx + ux * dist, y: cy + uy * dist };
+  }
+  const dist = pos.outerR + extraPad;
+  return { x: cx + ux * dist, y: cy + uy * dist };
+}
+
 /**
  * Computes radial quadratic Bézier edge paths trimmed to each node's full visual
- * outer radius (including merged halo), with Origin-avoidance bowing in both modes
- * and offset warning arcs for intra-trace loop edges.
+ * outer radius (including merged halo or rounded pill border), with Origin-avoidance
+ * bowing in both modes and offset warning arcs for intra-trace loop edges.
  */
 export function computeEdgePaths(
   scan: Scan,
@@ -1320,19 +1593,18 @@ export function computeEdgePaths(
       }
     }
 
-    // Trim endpoints to each node's FULL visual outer radius (including merged halo!)
+    // Trim endpoints to each node's FULL visual outer radius (or rounded pill border)
     const startDirX = ctrlX - src.x;
     const startDirY = ctrlY - src.y;
-    const startLen = Math.hypot(startDirX, startDirY) || 1;
-    const startX = src.x + (startDirX / startLen) * src.outerR;
-    const startY = src.y + (startDirY / startLen) * src.outerR;
+    const startPt = trimPointToNode(src.x, src.y, startDirX, startDirY, src, 0);
+    const startX = startPt.x;
+    const startY = startPt.y;
 
     const endDirX = tgt.x - ctrlX;
     const endDirY = tgt.y - ctrlY;
-    const endLen = Math.hypot(endDirX, endDirY) || 1;
-    const endTrim = tgt.outerR + 2; // +2px breathing room for arrowhead tip
-    const arrowTipX = tgt.x - (endDirX / endLen) * endTrim;
-    const arrowTipY = tgt.y - (endDirY / endLen) * endTrim;
+    const tipPt = trimPointToNode(tgt.x, tgt.y, -endDirX, -endDirY, tgt, 2);
+    const arrowTipX = tipPt.x;
+    const arrowTipY = tipPt.y;
 
     const arrowAngleDeg = (Math.atan2(endDirY, endDirX) * 180) / Math.PI;
     const midPt = quadPoint(startX, startY, ctrlX, ctrlY, arrowTipX, arrowTipY, 0.5);
@@ -1389,14 +1661,25 @@ export function computeVisibleLabels(
 
   const nonSilentVisible = scan.nodeOrder.filter((id) => {
     const n = scan.nodes[id];
-    return n && !n.roles.silentHop && visibleNodeIds.has(id);
+    const pos = layout.positions[id];
+    return n && pos && !n.roles.silentHop && !(pos.pillWidth && pos.pillHeight) && visibleNodeIds.has(id);
   });
 
-  // Always show interactive focus labels (hovered, selected, search matches)
-  if (hoveredId && visibleNodeIds.has(hoveredId) && layout.positions[hoveredId]) {
+  // Always show interactive focus labels (hovered, selected, search matches) unless rendered inside a pill
+  if (
+    hoveredId &&
+    visibleNodeIds.has(hoveredId) &&
+    layout.positions[hoveredId] &&
+    !(layout.positions[hoveredId].pillWidth && layout.positions[hoveredId].pillHeight)
+  ) {
     visibleLabels.add(hoveredId);
   }
-  if (selectedId && visibleNodeIds.has(selectedId) && layout.positions[selectedId]) {
+  if (
+    selectedId &&
+    visibleNodeIds.has(selectedId) &&
+    layout.positions[selectedId] &&
+    !(layout.positions[selectedId].pillWidth && layout.positions[selectedId].pillHeight)
+  ) {
     visibleLabels.add(selectedId);
   }
 
@@ -1418,6 +1701,7 @@ export function computeVisibleLabels(
       const node = scan.nodes[id];
       const pos = layout.positions[id];
       if (!node || !pos || !visibleNodeIds.has(id)) return null;
+      if (pos.pillWidth && pos.pillHeight) return null;
       const isInteractive =
         id === hoveredId || id === selectedId || Boolean(searchMatchIds?.has(id));
       if (node.roles.silentHop && !isInteractive) return null;

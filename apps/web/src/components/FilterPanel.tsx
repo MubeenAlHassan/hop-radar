@@ -1,18 +1,29 @@
-import { RotateCcw, X } from 'lucide-react';
+import { RotateCcwIcon, XIcon } from 'lucide-react';
 import type { HostStatus } from '@hop-radar/parser';
 import {
   ALL_HOST_STATUSES,
   applyCidrInput,
   hasActiveFilters,
   type FilterState,
-} from '../lib/filters.ts';
-import { cn } from '../lib/utils.ts';
-import { Badge } from './ui/badge.tsx';
-import { Button } from './ui/button.tsx';
-import { Checkbox } from './ui/checkbox.tsx';
-import { Input } from './ui/input.tsx';
-import { Separator } from './ui/separator.tsx';
-import { Switch } from './ui/switch.tsx';
+} from '@/lib/filters';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { PopoverDescription, PopoverHeader, PopoverTitle } from '@/components/ui/popover';
+import { Separator } from '@/components/ui/separator';
+import { Switch } from '@/components/ui/switch';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 export interface FilterPanelProps {
   filters: FilterState;
@@ -51,207 +62,259 @@ export function FilterPanel({
   };
 
   return (
-    <div
-      className="animate-hr-popover absolute left-0 z-40 mt-2 w-80 rounded-lg border border-border bg-popover p-4 text-xs text-popover-foreground shadow-2xl"
-      role="dialog"
-      aria-label="Filter topology"
-    >
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold leading-none">Filters</h3>
-          {active && <Badge variant="info" className="px-1.5 py-0 text-[10px]">Active</Badge>}
-        </div>
+    <div className="flex flex-col gap-3.5 text-xs">
+      <div className="flex items-start justify-between gap-2">
+        <PopoverHeader>
+          <div className="flex items-center gap-2">
+            <PopoverTitle className="text-sm font-semibold">Filters</PopoverTitle>
+            {active && <Badge variant="info">Active</Badge>}
+          </div>
+          <PopoverDescription className="text-[11px]">
+            Narrow visible hosts and hops
+          </PopoverDescription>
+        </PopoverHeader>
         <div className="flex items-center gap-1">
           {active && (
-            <Button variant="ghost" size="sm" onClick={onReset} className="h-7 px-2 text-[11px]">
-              <RotateCcw className="h-3 w-3" />
+            <Button variant="ghost" size="xs" onClick={onReset}>
+              <RotateCcwIcon data-icon="inline-start" aria-hidden="true" />
               Reset
             </Button>
           )}
           <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close filter panel">
-            <X className="h-3.5 w-3.5" />
+            <XIcon />
           </Button>
         </div>
       </div>
 
-      <div className="space-y-3.5">
-        {/* Filter Mode: Dim vs Hide */}
-        <div>
-          <div className="mb-1.5 text-[11px] font-medium text-muted-foreground">
+      <FieldGroup className="gap-3.5">
+        <Field className="gap-1.5">
+          <FieldLabel className="text-[11px] font-medium text-muted-foreground">
             Non-matching nodes
-          </div>
-          <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted p-0.5">
-            {(['dim', 'hide'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => onChange({ ...filters, mode: m })}
-                className={cn(
-                  'rounded-md py-1 text-xs font-medium capitalize transition-colors cursor-pointer',
-                  filters.mode === m
-                    ? 'bg-background text-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {m}
-              </button>
-            ))}
-          </div>
-        </div>
+          </FieldLabel>
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            spacing={0}
+            aria-label="Non-matching node behavior"
+            value={[filters.mode]}
+            onValueChange={(vals) => {
+              const next = vals[0] as 'dim' | 'hide' | undefined;
+              if (next) onChange({ ...filters, mode: next });
+            }}
+            className="w-full"
+          >
+            <ToggleGroupItem value="dim" className="flex-1 text-xs">Dim</ToggleGroupItem>
+            <ToggleGroupItem value="hide" className="flex-1 text-xs">Hide</ToggleGroupItem>
+          </ToggleGroup>
+        </Field>
 
-        {/* RTT Range */}
-        <div className="space-y-1.5">
+        <FieldSet className="gap-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-muted-foreground">RTT (ms)</span>
-            <span className="mono text-[10px] text-muted-foreground/75">
+            <FieldLegend variant="label" className="mb-0 text-[11px] font-medium text-muted-foreground">
+              RTT (ms)
+            </FieldLegend>
+            <span className="mono text-muted-foreground">
               max {Math.ceil(maxRttMs || 0)} ms
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Input
-              type="number"
-              min={0}
-              step="any"
-              placeholder="Min"
-              value={filters.minRtt ?? ''}
-              onChange={(e) =>
-                onChange({ ...filters, minRtt: parseOptionalNumber(e.target.value) })
-              }
-              className="mono"
-            />
-            <Input
-              type="number"
-              min={0}
-              step="any"
-              placeholder="Max"
-              value={filters.maxRtt ?? ''}
-              onChange={(e) =>
-                onChange({ ...filters, maxRtt: parseOptionalNumber(e.target.value) })
-              }
-              className="mono"
-            />
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="hr-filter-min-rtt" className="text-[11px] font-normal text-muted-foreground">
+                Min
+              </FieldLabel>
+              <Input
+                id="hr-filter-min-rtt"
+                name="min-rtt-ms"
+                aria-label="Minimum RTT in milliseconds"
+                autoComplete="off"
+                type="number"
+                min={0}
+                step="any"
+                placeholder="0"
+                value={filters.minRtt ?? ''}
+                onChange={(e) =>
+                  onChange({ ...filters, minRtt: parseOptionalNumber(e.target.value) })
+                }
+                className="mono text-xs"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="hr-filter-max-rtt" className="text-[11px] font-normal text-muted-foreground">
+                Max
+              </FieldLabel>
+              <Input
+                id="hr-filter-max-rtt"
+                name="max-rtt-ms"
+                aria-label="Maximum RTT in milliseconds"
+                autoComplete="off"
+                type="number"
+                min={0}
+                step="any"
+                placeholder="Any"
+                value={filters.maxRtt ?? ''}
+                onChange={(e) =>
+                  onChange({ ...filters, maxRtt: parseOptionalNumber(e.target.value) })
+                }
+                className="mono text-xs"
+              />
+            </div>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+          <Field orientation="horizontal" className="gap-2">
             <Checkbox
+              id="hr-filter-no-rtt"
               checked={filters.includeNoRtt}
               onCheckedChange={(checked) =>
-                onChange({ ...filters, includeNoRtt: checked })
+                onChange({ ...filters, includeNoRtt: Boolean(checked) })
               }
             />
-            <span>Include nodes with no RTT</span>
-          </label>
-        </div>
+            <FieldLabel htmlFor="hr-filter-no-rtt" className="text-[11px] font-normal text-muted-foreground">
+              Include nodes with no RTT
+            </FieldLabel>
+          </Field>
+        </FieldSet>
 
-        {/* Hop Range */}
-        <div className="space-y-1.5">
+        <FieldSet className="gap-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-muted-foreground">Hop Count</span>
-            <span className="mono text-[10px] text-muted-foreground/75">
+            <FieldLegend variant="label" className="mb-0 text-[11px] font-medium text-muted-foreground">
+              Hop count
+            </FieldLegend>
+            <span className="mono text-muted-foreground">
               max {maxHopCount}
             </span>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Input
-              type="number"
-              min={0}
-              step={1}
-              placeholder="Min"
-              value={filters.minHop ?? ''}
-              onChange={(e) =>
-                onChange({ ...filters, minHop: parseOptionalNumber(e.target.value) })
-              }
-              className="mono"
-            />
-            <Input
-              type="number"
-              min={0}
-              step={1}
-              placeholder="Max"
-              value={filters.maxHop ?? ''}
-              onChange={(e) =>
-                onChange({ ...filters, maxHop: parseOptionalNumber(e.target.value) })
-              }
-              className="mono"
-            />
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="hr-filter-min-hop" className="text-[11px] font-normal text-muted-foreground">
+                Min
+              </FieldLabel>
+              <Input
+                id="hr-filter-min-hop"
+                name="min-hop"
+                aria-label="Minimum hop count"
+                autoComplete="off"
+                type="number"
+                min={0}
+                step={1}
+                placeholder="0"
+                value={filters.minHop ?? ''}
+                onChange={(e) =>
+                  onChange({ ...filters, minHop: parseOptionalNumber(e.target.value) })
+                }
+                className="mono text-xs"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <FieldLabel htmlFor="hr-filter-max-hop" className="text-[11px] font-normal text-muted-foreground">
+                Max
+              </FieldLabel>
+              <Input
+                id="hr-filter-max-hop"
+                name="max-hop"
+                aria-label="Maximum hop count"
+                autoComplete="off"
+                type="number"
+                min={0}
+                step={1}
+                placeholder="Any"
+                value={filters.maxHop ?? ''}
+                onChange={(e) =>
+                  onChange({ ...filters, maxHop: parseOptionalNumber(e.target.value) })
+                }
+                className="mono text-xs"
+              />
+            </div>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11px] text-muted-foreground hover:text-foreground">
+          <Field orientation="horizontal" className="gap-2">
             <Checkbox
+              id="hr-filter-unplaced"
               checked={filters.includeUnplaced}
               onCheckedChange={(checked) =>
-                onChange({ ...filters, includeUnplaced: checked })
+                onChange({ ...filters, includeUnplaced: Boolean(checked) })
               }
             />
-            <span>Include unplaced nodes</span>
-          </label>
-        </div>
+            <FieldLabel htmlFor="hr-filter-unplaced" className="text-[11px] font-normal text-muted-foreground">
+              Include unplaced nodes
+            </FieldLabel>
+          </Field>
+        </FieldSet>
 
-        {/* CIDR Filter */}
-        <div className="space-y-1.5">
+        <Field data-invalid={Boolean(filters.cidrError) || undefined} className="gap-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-muted-foreground">IP / CIDR</span>
+            <FieldLabel htmlFor="hr-filter-cidr" className="text-[11px] font-medium text-muted-foreground">
+              IP / CIDR
+            </FieldLabel>
             {filters.activeCidr && (
-              <Badge variant="success" className="mono px-1.5 py-0 text-[10px]">
+              <Badge variant="success" className="mono">
                 {filters.activeCidr.normalized}
               </Badge>
             )}
           </div>
           <Input
-            placeholder="192.168.1.0/24 or 2001:db8::/32"
+            id="hr-filter-cidr"
+            name="cidr-filter"
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={Boolean(filters.cidrError)}
+            placeholder="192.168.1.0/24 or 2001:db8::/32…"
             value={filters.cidrText}
             onChange={(e) => onChange(applyCidrInput(filters, e.target.value))}
-            className={cn(
-              'mono',
-              filters.cidrError && 'border-amber-500/60 focus-visible:ring-amber-500/50',
-            )}
+            className="mono text-xs"
           />
           {filters.cidrError && (
-            <p className="text-[10px] text-amber-300">
+            <FieldError aria-live="polite" className="text-[11px]">
               {filters.cidrError}
               {filters.activeCidr ? ` (keeping ${filters.activeCidr.normalized})` : ''}
-            </p>
+            </FieldError>
           )}
-        </div>
+        </Field>
 
-        {/* Host Status */}
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-medium text-muted-foreground">
+        <FieldSet className="gap-1.5">
+          <FieldLegend variant="label" className="mb-0 text-[11px] font-medium text-muted-foreground">
             Target host status
-          </div>
-          <div className="grid grid-cols-2 gap-1.5">
+          </FieldLegend>
+          <div className="grid grid-cols-2 gap-2">
             {ALL_HOST_STATUSES.map((status) => (
-              <label
+              <Field
                 key={status}
-                className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 capitalize text-foreground transition-colors hover:bg-muted"
+                orientation="horizontal"
+                className="gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-2 transition-colors hover:bg-muted"
               >
                 <Checkbox
+                  id={`hr-status-${status}`}
                   checked={filters.statuses[status]}
                   onCheckedChange={() => toggleStatus(status)}
                 />
-                <span>{status}</span>
-              </label>
+                <FieldLabel
+                  htmlFor={`hr-status-${status}`}
+                  className="w-full cursor-pointer text-xs font-normal capitalize text-foreground"
+                >
+                  {status}
+                </FieldLabel>
+              </Field>
             ))}
           </div>
-        </div>
+        </FieldSet>
 
         <Separator />
 
-        {/* Show Silent Hops */}
-        <div className="flex items-center justify-between">
-          <div>
-            <label htmlFor="hr-silent-hops" className="cursor-pointer font-medium text-foreground">
+        <Field orientation="horizontal" className="justify-between gap-2">
+          <FieldContent>
+            <FieldLabel htmlFor="hr-silent-hops" className="text-xs font-medium text-foreground">
               Show silent hops
-            </label>
-            <p className="text-[10px] text-muted-foreground">Unresponsive TTL placeholders</p>
-          </div>
+            </FieldLabel>
+            <FieldDescription className="text-[11px]">
+              Unresponsive TTL placeholders
+            </FieldDescription>
+          </FieldContent>
           <Switch
             id="hr-silent-hops"
             checked={filters.showSilentHops}
             onCheckedChange={(checked) =>
-              onChange({ ...filters, showSilentHops: checked })
+              onChange({ ...filters, showSilentHops: Boolean(checked) })
             }
           />
-        </div>
-      </div>
+        </Field>
+      </FieldGroup>
     </div>
   );
 }

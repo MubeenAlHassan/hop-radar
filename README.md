@@ -1,8 +1,42 @@
 # HopRadar
 
-A local, single-user network topology visualizer that runs curated live Nmap scans (or parses uploaded XML, pasted terminal output, and built-in sample data) and plots relative device distance by **Hop Count** and **Round-Trip Time (RTT)**.
+A local, single-user network topology visualizer that runs curated live Nmap scans (or parses uploaded XML, pasted terminal output, and built-in sample data) and plots relative device distance by **Hop count** and **Round-trip time (RTT)**.
 
 > Only scan networks and hosts you own or have explicit written authorization to test.
+
+![HopRadar latency radar with synchronized side rail and inspection drawer](docs/images/latency-inspector.png)
+
+## Features
+
+- **Dual radial distance modes** — switch smoothly between concentric **Hop count** rings and **Latency (RTT)** radar (toggleable **Log** / **Linear** scaling with optional p95 cap).
+- **Rich topology inspection** — inspect host roles (origin, target host, transit router, merged, silent hop), network zone (`LAN`, `WAN`, `Double NAT`, `CGNAT`, `Loopback`), hop-by-hop Δ RTT, traceroute paths, open ports, OS fingerprints, and detected applications.
+- **Device classification & overrides** — automatic icon/category classification with confidence indicators, detection signals, and persistent manual overrides.
+- **Optional LAN enrichment** — user-initiated mDNS, SSDP/UPnP, ONVIF/WS-Discovery, NetBIOS, read-only app fingerprinting, and local DHCP lease import (`dnsmasq`, Kea CSV, ISC).
+- **Dense-graph readability** — collapsible leaf **Clusters** (`/24 subnet`, `Zone`, `Device`), **Inline** or **Radial** label placement, **Icons** or **Dots** node styles, and a synchronized **Side rail** device list.
+- **Filtering, search & export** — filter by RTT, hop count, IP/CIDR, host status, and silent hops (`Dim` or `Hide`); fast fuzzy search with `Dim`/`Reset` recovery; standalone dark/light **SVG** and **PNG 2×** export.
+- **Accessible by default** — WCAG 2.1 AA+ dark-mode contrast, solid keyboard focus rings, keyboard focus tooltip parity, skip link, `tabular-nums` monospace identifiers (ligatures disabled), and `prefers-reduced-motion` support.
+
+## Screenshots
+
+### Empty state & scan launcher
+Choose the built-in anonymized sample scan, upload saved Nmap XML, paste terminal output, or launch a curated live scan.
+
+![HopRadar scan launcher](docs/images/launcher.png)
+
+### Hop count mode
+Concentric hop rings with role shapes, color-coded RTT tiers, solid/dashed edge styles (`Trace`, `Gap`, `Inferred`, `Loop`), and a crisp 3-zone top toolbar.
+
+![HopRadar hop count topology](docs/images/hop-count.png)
+
+### Display controls popover
+Consolidated **Display** popover for **View** (`Icons`/`Dots`, `Log`/`Linear` RTT scaling), **Labels** (`Inline`/`Radial`), and **Clusters** (`Off`/`Auto`/`On`).
+
+![HopRadar display popover](docs/images/display-popover.png)
+
+### Latency radar, side rail & inspection drawer
+Log-scaled RTT radar with ancestor path highlighting, synchronized filterable/sortable device rail, and detailed node inspection drawer.
+
+![HopRadar latency radar with side rail and inspection drawer](docs/images/latency-inspector.png)
 
 ## Requirements
 
@@ -11,9 +45,9 @@ A local, single-user network topology visualizer that runs curated live Nmap sca
 
 ## Workspace Layout
 
-- `packages/parser` (`@hop-radar/parser`) — pure, browser-safe TypeScript Nmap XML/stdout parser, topology builder, shared `BigInt` IPv4/IPv6 CIDR matcher, and flagship anonymized sample XML.
-- `apps/server` — loopback-only (`127.0.0.1`) Hono backend for curated live `nmap` scans, SSE progress streaming, in-memory retention of the latest scan XML, and static serving of `apps/web/dist`.
-- `apps/web` — React 19, Tailwind CSS v4, and modular D3 (`d3-scale`, `d3-force`, `d3-zoom`, `d3-selection`) pure-vector `<svg>` canvas with dual distance modes, filtering, search, inspection drawer, and SVG/PNG export.
+- `packages/parser` (`@hop-radar/parser`) — pure, browser-safe TypeScript Nmap XML/stdout parser, topology builder, device/zone/application classifiers, DHCP lease parser, shared `BigInt` IPv4/IPv6 CIDR matcher, and flagship anonymized sample XML.
+- `apps/server` — loopback-only (`127.0.0.1`) Hono backend for curated live `nmap` scans, optional LAN discovery/app probes, SSE progress streaming, in-memory retention of the latest scan XML, and static serving of `apps/web/dist`.
+- `apps/web` — React 19, Tailwind CSS v4, shadcn/Base UI primitives, and modular D3 (`d3-scale`, `d3-force`, `d3-zoom`, `d3-selection`) pure-vector `<svg>` canvas with dual distance modes, clustering, filtering, search, side rail, inspection drawer, and SVG/PNG export.
 
 ## Quick Start
 
@@ -36,10 +70,23 @@ Open `http://127.0.0.1:3001`. Both `/api/*` and the built frontend are served fr
 ### Verification
 
 ```bash
-pnpm test
 pnpm typecheck
+pnpm test
 pnpm build
 ```
+
+## Keyboard Shortcuts
+
+| Key | Action |
+| --- | --- |
+| `/` or `Ctrl/Cmd + K` | Focus search bar |
+| `M` | Toggle between Hop count and Latency modes |
+| `+` / `=` | Zoom in |
+| `-` | Zoom out |
+| `0` | Reset zoom to 100% |
+| `F` | Fit graph to viewport |
+| `Arrow keys` | Pan canvas (`Shift` for larger steps) |
+| `Esc` | Close active search dropdown, popover, modal, or drawer |
 
 ## Environment Variables
 
@@ -59,14 +106,14 @@ XML (`-oX`) is strongly preferred over pasted terminal output because XML expand
 # Host discovery + traceroute (recommended baseline)
 sudo nmap -sn --traceroute -oX scan.xml 192.168.0.0/24 1.1.1.1 8.8.8.8
 
-# Service/version detection + traceroute
-sudo nmap -sS -sV --top-ports 100 --traceroute -oX scan-services.xml 192.168.0.0/24
+# Service/version detection + traceroute (add 1.1.1.1 8.8.8.8 to map upstream/ISP hops)
+sudo nmap -sS -sV --top-ports 100 --traceroute -oX scan-services.xml 192.168.0.0/24 1.1.1.1 8.8.8.8
 
-# OS detection + traceroute
-sudo nmap -sS -sV -O --top-ports 100 --traceroute -oX scan-os.xml 192.168.0.1 192.168.0.10
+# OS detection + traceroute (add 1.1.1.1 8.8.8.8 to map upstream/ISP hops)
+sudo nmap -sS -sV -O --top-ports 100 --traceroute -oX scan-os.xml 192.168.0.0/24 1.1.1.1 8.8.8.8
 
-# IPv6 discovery + traceroute
-sudo nmap -6 -sn --traceroute -oX scan-v6.xml 2001:db8::/120
+# IPv6 discovery + traceroute (add 2606:4700:4700::1111 2001:4860:4860::8888 for upstream hops)
+sudo nmap -6 -sn --traceroute -oX scan-v6.xml 2001:db8::/120 2606:4700:4700::1111 2001:4860:4860::8888
 ```
 
 > **Note:** NSE script output (from `-sC` or `-A`) and `<?xml-stylesheet?>` instructions are ignored by the parser. Grepable output (`-oG`) is rejected; use `-oX` XML or normal stdout (`-oN`).
@@ -74,9 +121,9 @@ sudo nmap -6 -sn --traceroute -oX scan-v6.xml 2001:db8::/120
 ## Offline Usage (No `nmap` Required)
 
 You can use HopRadar completely offline without installing `nmap` or granting raw-socket privileges:
-1. Click **Load Sample Scan** to explore the built-in anonymized LAN + WAN topology.
+1. Click **Load sample scan** to explore the built-in anonymized LAN + WAN topology.
 2. Upload any saved Nmap XML file (up to `25 MB`) via **Upload XML**.
-3. Paste terminal output from `nmap -sn --traceroute` or `nmap -sV --traceroute` via **Paste Output**.
+3. Paste terminal output from `nmap -sn --traceroute` or `nmap -sV --traceroute` via **Paste output**.
 
 ## Linux Raw-Socket Privileges for Live Scans
 
